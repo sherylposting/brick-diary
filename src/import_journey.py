@@ -1,8 +1,8 @@
 """Copy entries from a Journey export (a zip of JSON files and photos) into the diary.
 
 The Import page uses run_import(). It can also be run without the app:
-Preview, changes nothing:   python import_journey.py journey.zip
-Really import:              python import_journey.py journey.zip --write
+Preview, changes nothing:   python src/import_journey.py journey.zip
+Really import:              python src/import_journey.py journey.zip --write
 
 Everything is read from inside the JSON files; their names do not matter.
 Reports contain only counts, dates and file names, never what you wrote.

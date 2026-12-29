@@ -15,12 +15,12 @@ from werkzeug.serving import make_server
 from werkzeug.wrappers import Response
 
 from app import create_app
-from example_journey import sunset_png
 from import_journey import html_to_marks
 from marks import summary
 from store import Store
+from tests.journey_zip import sunset_png
 
-HERE = Path(__file__).parent
+SRC = Path(__file__).parent.parent / "src"
 ID = "entry-for-tests"
 WHEN = "2026-01-15T21:40:00"
 BROWSERS = [Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
@@ -266,10 +266,10 @@ class DiaryTest(unittest.TestCase):
             policy = self.client.get(url).headers["Content-Security-Policy"]
             self.assertIn("default-src 'none'", policy)
             self.assertNotRegex(policy, r"http|\*")
-        for file in [*HERE.glob("templates/*"), *HERE.glob("static/*.*")]:
+        for file in [*SRC.glob("templates/*"), *SRC.glob("static/*.*")]:
             found = re.search(r"https?:|[\"'(]//", file.read_text(encoding="utf-8"))
             self.assertIsNone(found, file.name)
-        library = (HERE / "static/vendor/codemirror.js").read_text(encoding="utf-8")
+        library = (SRC / "static/vendor/codemirror.js").read_text(encoding="utf-8")
         for word in ("fetch(", "XMLHttpRequest", "WebSocket", "sendBeacon", "EventSource", "eval("):
             self.assertNotIn(word, library)
 

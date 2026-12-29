@@ -8,8 +8,8 @@ from pathlib import Path
 from werkzeug.security import generate_password_hash
 
 from app import create_app
-from example_journey import EXAMPLE_1, add_example, journey_json, make_big_zip
 from import_journey import html_to_marks, read_json, run_import, to_marks
+from tests.journey_zip import EXAMPLE_1, add_example, journey_json
 
 FIRST = EXAMPLE_1[0]
 SAME_DAY = ("1647308400000-3fe0000000000002", 1647308400000,  # 14 March 2022, 21:40 in New York
@@ -67,7 +67,7 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(data, {"text": 'a "b":, c "d":} :,', "address": None, "mood": None})
 
     def test_big_example(self):
-        make_big_zip(self.zip)
+        self.zip = Path(__file__).parent.parent / "example-journey-big.zip"
         report = self.run_import(write=False)
         self.assertIn("Found 151 entries", report)
         self.assertIn("Problems: 0", report)

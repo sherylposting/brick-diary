@@ -1,4 +1,4 @@
-"""Diary web app. Run: python app.py"""
+"""Diary web app. Run: python src/app.py"""
 import calendar
 import getpass
 import json

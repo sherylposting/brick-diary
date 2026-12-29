@@ -1,11 +1,14 @@
-THIS IS ACTIVELY BEING VIBE-CODED AND WIP
+*THIS IS ACTIVELY BEING VIBE-CODED AND WIP*
 
-The concept is a minimal, open source, understandable diary which I can see the entirety of the code of. Inspired by the Journey app, with Obsidian / CodeMirror-style WYSIWYG markdown formatting. It will be hosted only on my laptop, no cloud services, occasional sync between phone and PC as webapp. NO WEIRD STUFF will be afoot!!!!
+The concept is a minimal, open source, understandable diary which I can see the entirety of the code of. Inspired by the Journey app, with Obsidian / CodeMirror-style WYSIWYG markdown formatting. It will be hosted only on my laptop, no cloud services, occasional sync between phone and PC as webapp.
 
 ### TODOs
+
 - Add the phone functionality
 - Check import success
 - New "questionnaire" / "conversation" shippable vibe app concept which considers a few popular diary formats (other than Journey)
+- Backups... eh, lol
+- Sanity check / de-vibe everything at the end
 
 ## What it does
 
@@ -24,7 +27,7 @@ You need [Python](https://www.python.org/downloads/) 3.11 or newer. In PowerShel
 ```powershell
 python -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
-.venv\Scripts\python app.py
+.venv\Scripts\python src/app.py
 ```
 
 On a Mac or Linux, use `python3` in the first line and `.venv/bin/python` in the other two.
@@ -34,6 +37,23 @@ last line is needed to start the app. The Help page explains the rest.
 
 To see it with entries in it, open Import and choose `example-journey-big.zip`, a made-up export from
 the Journey app.
+
+## What's in this folder
+
+```
+src/                the app
+    app.py              start here: login and pages
+    store.py            the database
+    marks.py            small helpers for photos and the entry list
+    import_journey.py   the Journey import
+    templates/          the pages (HTML)
+    static/             styles and browser code (CSS, JavaScript)
+tests/              automatic checks
+codemirror-build/   how the text editor file was made; not needed to run the app
+example-journey-big.zip   made-up entries to try the import with
+requirements.txt    the Python packages the app needs
+CLAUDE.md           rules for the AI that helps write the code
+```
 
 ## How it works
 
@@ -51,7 +71,7 @@ the Journey app.
         asks for pages, sends   |   never leaves this computer
         drafts and photos       |
                                 v
- PYTHON  (python app.py)
+ PYTHON  (python src/app.py)
 +--------------------------------------------------------------+
 |  app.py                  checks the login on every request,  |
 |     |                    then answers it                     |
@@ -122,6 +142,6 @@ in `versions`, which is what makes History possible.
 - Your diary is stored in a folder called `brick-diary-data` in your home folder, not in this folder.
 - The password protects the web page. The files in `brick-diary-data` are not encrypted.
 - There are no automatic backups yet. Copy `brick-diary-data` somewhere safe while the app is stopped.
-- Formatting while you type uses [CodeMirror](https://codemirror.net), included in `static/vendor`
+- Formatting while you type uses [CodeMirror](https://codemirror.net), included in `src/static/vendor`
   with its licenses.
 - To run the tests: `.venv\Scripts\python -m unittest`. They never touch your diary.

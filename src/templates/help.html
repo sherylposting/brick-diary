@@ -50,12 +50,12 @@
 </ul>
 
 <h2>Starting and stopping</h2>
-<p>In PowerShell, go to the app's folder and run <code>.venv\Scripts\python app.py</code>.
+<p>In PowerShell, go to the app's folder and run <code>.venv\Scripts\python src/app.py</code>.
   Ctrl+C stops it.</p>
 <p>Your diary is stored in <code>{{ path }}</code>.</p>
 
 <h2>Changing settings</h2>
-<p>Settings are lines in the code. Open the file, search for the name, change the value and save.
+<p>Settings are lines in the code, in the <code>src</code> folder. Open the file, search for the name, change the value and save.
   Then restart the app and reload the page.</p>
 <table class="help">
   <tr><th>Setting</th><th>File</th><th>Search for</th></tr>
@@ -71,7 +71,7 @@
 <h2>Changing the password</h2>
 <p>Stop the app, then run this. It removes the old password and logs out every device.
   Your entries are not touched.</p>
-<pre>.venv\Scripts\python -c "from app import *; s = Store(str(DIARY_DB)); s.set_setting('password', ''); s.set_setting('secret_key', '')"</pre>
+<pre>.venv\Scripts\python -c "import sys; sys.path.insert(0, 'src'); from app import *; s = Store(str(DIARY_DB)); s.set_setting('password', ''); s.set_setting('secret_key', '')"</pre>
 <p>Start the app again and it asks for a new password.</p>
 
 <h2>Importing from Journey</h2>
@@ -81,6 +81,7 @@
   entries are added to your diary; use Select and Trash to remove them again.</p>
 
 <h2>The code files</h2>
+<p>These are in <code>src</code>, except the last one and codemirror-build.</p>
 <table class="help">
   <tr><th>File</th><th>What it does</th></tr>
   <tr><td>app.py</td><td>Starts the app, checks the login, and answers every page request</td></tr>
@@ -93,8 +94,7 @@
   <tr><td>static/timeline.js</td><td>The entry list: scroll position, selecting and deleting</td></tr>
   <tr><td>static/style.css</td><td>How the pages look</td></tr>
   <tr><td>templates/</td><td>The pages themselves. base.html holds the menu; this page is help.html</td></tr>
-  <tr><td>example_journey.py</td><td>Makes example-journey-big.zip</td></tr>
   <tr><td>import_journey.py</td><td>Copies entries and photos from a Journey zip</td></tr>
-  <tr><td>test_app.py, test_import.py</td><td>Automatic checks. Run: <code>.venv\Scripts\python -m unittest</code></td></tr>
+  <tr><td>tests/</td><td>Automatic checks. Run: <code>.venv\Scripts\python -m unittest</code></td></tr>
 </table>
 {% endblock %}

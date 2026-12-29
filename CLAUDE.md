@@ -15,7 +15,7 @@ When I'm vague about how something should behave, copy the Journey app.
 - All diary data stays on my PC. No cloud storage, analytics, or error reporting.
 - The page loads nothing from other sites: no CDNs, web fonts, or remote scripts.
 - Never open, read, or print my real diary: `brick-diary-data` in my home folder (`diary.db` and `photos/`), or my real Journey zip.
-- Test only with temporary databases and made-up entries. `python app.py` always opens the real diary, so don't use it for testing.
+- Test only with temporary databases and made-up entries. `python src/app.py` always opens the real diary, so don't use it for testing.
 - Keep the real diary outside this project folder and out of Git. The only zip allowed in Git is `example-journey-big.zip`.
 - Never put my real writing, dates, or locations in code, tests, or examples, even if I pasted them in chat.
 - Server listens on 127.0.0.1 only. Phone access is through Tailscale Serve. Never enable Funnel or open router ports.
@@ -25,8 +25,9 @@ When I'm vague about how something should behave, copy the Journey app.
 
 ## Code
 - Flask, SQLite, plain HTML/CSS/JS. No frontend framework, and no build step to run the app.
-- Allowed extras: `tzdata` (timezones for the import) and CodeMirror (the text editor, in `static/vendor`; rebuild notes in `codemirror-build/`). Ask before adding another.
-- Stay under 2200 lines of app code, excluding tests and `static/vendor`. Tell me before going over.
+- Allowed extras: `tzdata` (timezones for the import) and CodeMirror (the text editor, in `src/static/vendor`; rebuild notes in `codemirror-build/`). Ask before adding another.
+- Stay under 2200 lines of app code, excluding tests and `src/static/vendor`. Tell me before going over.
+- App code goes in `src/`, tests in `tests/`.
 - Favor obvious code over clever code.
 - `README.md` has diagrams of how it fits together. Keep it and the Help page up to date.
 
