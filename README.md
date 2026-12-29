@@ -1,3 +1,127 @@
 THIS IS ACTIVELY BEING VIBE-CODED AND WIP
 
-THE CONCEPT IS A MINIMAL, OPEN SOURCE, UNDERSTANDABLE AND PRIVATE DIARY WHICH I CAN SEE ALL THE CODE OF, HOSTED ONLY ON MY LAPTOP, NO CLOUD SERVICES, OCCASIONAL SYNC BETWEEN PHONE AND PC AS WEBAPP, NO WEIRD STUFF WILL BE AFOOT!!!!!!!!!!!!!!!!!!
+The concept is a minimal, open source, understandable diary which I can see the entirety of the code of. Inspired by the Journey app, with Obsidian / CodeMirror-style WYSIWYG markdown formatting. It will be hosted only on my laptop, no cloud services, occasional sync between phone and PC as webapp. NO WEIRD STUFF will be afoot!!!!
+
+### TODOs
+- Add the phone functionality
+- Check import success
+- New "questionnaire" / "conversation" shippable vibe app concept which considers a few popular diary formats (other than Journey)
+
+## What it does
+
+- Separate entries with titles, in a scrolling list like the Journey app's, plus a calendar and search
+- Drafts save themselves while you type; Save or Ctrl+S makes an entry official
+- Markdown that is formatted as you type, and photos by button, paste or drag
+- History of older versions for every entry, and a Trash
+- Import from a Journey zip, and export of everything as text files, photos and JSON
+
+Not there yet: automatic backups and access from a phone.
+
+## Running it
+
+You need [Python](https://www.python.org/downloads/) 3.11 or newer. In PowerShell, inside this folder:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python app.py
+```
+
+On a Mac or Linux, use `python3` in the first line and `.venv/bin/python` in the other two.
+
+The first start asks you to choose a password. Then open http://127.0.0.1:5000. After that, only the
+last line is needed to start the app. The Help page explains the rest.
+
+To see it with entries in it, open Import and choose `example-journey-big.zip`, a made-up export from
+the Journey app.
+
+## How it works
+
+```
+ YOUR BROWSER  (http://127.0.0.1:5000)
++--------------------------------------------------------------+
+|  templates/*.html        the pages                           |
+|  static/style.css        how they look                       |
+|  static/timeline.js      entry list, select, delete          |
+|  static/editor.js        drafts, Save, retries, photos       |
+|  static/richtext.js      shows **bold** as bold              |
+|    `- vendor/codemirror.js   ready-made text editor          |
++-------------------------------+------------------------------+
+                                |
+        asks for pages, sends   |   never leaves this computer
+        drafts and photos       |
+                                v
+ PYTHON  (python app.py)
++--------------------------------------------------------------+
+|  app.py                  checks the login on every request,  |
+|     |                    then answers it                     |
+|     +-- marks.py             photo types, list previews      |
+|     +-- import_journey.py    reads a Journey zip             |
+|     `-- store.py             the only file that uses the     |
+|            |                 database                        |
++------------|-------------------------------------------------+
+             |
+             v
+ YOUR FILES  (brick-diary-data, in your home folder, not in this one)
++--------------------------------------------------------------+
+|  diary.db      entries, versions, settings                   |
+|  photos/       the pictures, as normal files                 |
++--------------------------------------------------------------+
+```
+
+### Inside the database
+
+`diary.db` is one SQLite file with three tables. An entry's text is never stored in `entries`; it is
+in `versions`, which is what makes History possible.
+
+```
+ entries                          versions
++----------------------------+   +--------------------------------------+
+| id          "a1b2c3..."    |<--| entry_id     which entry             |
+| written_at  date and time  |   | rev          1, 2, 3, ...            |
+| trashed_at  empty, or when |   | title, text  Markdown, never HTML    |
+|             it was deleted |   | started_at   when it was begun       |
++----------------------------+   | saved_at     when it last changed    |
+   one row per entry             | is_saved     1 = you pressed Save    |
+                                 |              0 = draft               |
+ settings                        | is_conflict  1 = kept from a second  |
++----------------------------+   |                  window              |
+| password    hashed         |   +--------------------------------------+
+| secret_key  signs logins   |      many rows per entry
++----------------------------+
+
+ A photo is a line in the text:   [photo: beach.jpg]  -->  photos/beach.jpg
+```
+
+### What happens when you type
+
+```
+ you stop typing for 1 second
+          |
+          v
+ editor.js sends the text, plus the rev it started from
+          |
+          +-- no answer? ----------> "Not saved", keeps your text, tries again
+          v
+ store.py: is that still the newest rev?
+          |
+          +-- no, changed in ------> keeps both texts and asks you
+          |   another window
+          v
+         yes: does it only add text to a draft less than 10 minutes old?
+          |
+          +-- yes --> updates that draft
+          `-- no ---> adds a new version, so nothing you removed is lost
+          |
+          v
+ "Draft saved"      (Save does the same, but marks the version is_saved = 1)
+```
+
+## Good to know
+
+- Your diary is stored in a folder called `brick-diary-data` in your home folder, not in this folder.
+- The password protects the web page. The files in `brick-diary-data` are not encrypted.
+- There are no automatic backups yet. Copy `brick-diary-data` somewhere safe while the app is stopped.
+- Formatting while you type uses [CodeMirror](https://codemirror.net), included in `static/vendor`
+  with its licenses.
+- To run the tests: `.venv\Scripts\python -m unittest`. They never touch your diary.

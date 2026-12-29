@@ -1,4 +1,4 @@
-"""Run with: python -m unittest -v     Uses temporary databases with fake text only."""
+"""Run with: python -m unittest -v     Uses temporary databases with made-up text only."""
 import io
 import json
 import re
@@ -15,7 +15,9 @@ from werkzeug.serving import make_server
 from werkzeug.wrappers import Response
 
 from app import create_app
-from marks import split_entry
+from example_journey import sunset_png
+from import_journey import html_to_marks
+from marks import summary
 from store import Store
 
 HERE = Path(__file__).parent
@@ -31,7 +33,7 @@ class DiaryTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
-        self.app = create_app(self.folder / "test.db", fake=True)
+        self.app = create_app(self.folder / "test.db")
         self.store = self.app.extensions["store"]
         self.store.set_setting("password", generate_password_hash("test password"))
         self.client = self.app.test_client()
@@ -139,8 +141,8 @@ class DiaryTest(unittest.TestCase):
         self.client.post("/entries/delete", data={"id": ID})
         self.assertNotIn(b"precious", self.client.get("/").data)
         page = self.client.get(f"/entry/{ID}").data
-        self.assertIn(b"<p>precious draft</p>", page)
-        self.assertNotIn(b"<textarea", page)
+        self.assertIn(b"precious draft</textarea>", page)
+        self.assertNotIn(b"editor.js", page)
         self.client.post("/entries/restore", data={"id": ID})
         entry = self.store.entry(ID)
         self.assertEqual((entry["saved_text"], entry["text"]), ("precious", "precious draft"))
@@ -221,25 +223,33 @@ class DiaryTest(unittest.TestCase):
             self.assertIn(b"&lt;script&gt;alert(1)", page.data)
             self.assertNotIn(b"<script>alert", page.data)
 
-    def test_marks_are_found(self):
-        self.assertEqual(split_entry("02:03\na **b** 2 ** 3\n- x\n- **y**\n[photo: p.png]\n"), [
-            ("time", "02:03"),
-            ("line", [(False, "a "), (True, "b"), (False, " 2 ** 3")]),
-            ("list", [[(False, "x")], [(True, "y")]]),
-            ("photo", "p.png"), ("line", [])])
+    def test_list_shows_no_marks(self):
+        self.assertEqual(summary("", "## Big **day**\n02:03\n- a *b* ~~c~~ \\*d\\* 2 * 3\n[photo: p.png]"),
+                         {"heading": "Big day", "snippet": "a b c *d* 2 * 3", "photos": 1})
 
     def test_photos_need_login_and_stay_in_their_folder(self):
         for name in ("a b.png", "bad.svg"):
             (self.app.extensions["photos"] / name).write_bytes(b"fake picture")
-        self.save("[photo: a b.png]\n[photo: gone.png]", 0, final=True)
-        page = self.client.get(f"/entry/{ID}").data
-        self.assertIn(b'src="/photo/a%20b.png"', page)
-        self.assertIn(b"Photo not found: gone.png", page)
         with self.client.get("/photo/a b.png") as reply:
             self.assertEqual((reply.data, reply.mimetype), (b"fake picture", "image/png"))
         self.assertEqual(self.app.test_client().get("/photo/a b.png").status_code, 302)
         for name in ("bad.svg", "gone.png", "..%5Ctest.db", "..%5Cx.png", "C:x.png"):
             self.assertEqual(self.client.get("/photo/" + name).status_code, 404, name)
+
+    def test_adding_photos(self):
+        def send(content, name):
+            return self.client.post("/api/photo", data={"photo": (io.BytesIO(content), name)})
+
+        picture = sunset_png(20, 10)
+        names = [send(picture, "image.jpg").json["name"] for _ in range(2)]
+        self.assertEqual(len(set(names)), 2)  # the same name twice overwrites nothing
+        folder = self.app.extensions["photos"]
+        for name in names:
+            self.assertRegex(name, r"^[\d-]{10}-[0-9a-f]{12}\.png$")  # what it is, not what it was called
+            self.assertEqual((folder / name).read_bytes(), picture)
+        for content in (b"<svg onload='x'/>", b"<html>", b"", b"\0\0\0\x18ftypheic"):
+            self.assertEqual(send(content, "photo.png").status_code, 415)
+        self.assertEqual(len(list(folder.iterdir())), 2)
 
     def test_export_has_entries_photos_and_versions(self):
         (self.app.extensions["photos"] / "p.png").write_bytes(b"fake picture")
@@ -256,14 +266,16 @@ class DiaryTest(unittest.TestCase):
             policy = self.client.get(url).headers["Content-Security-Policy"]
             self.assertIn("default-src 'none'", policy)
             self.assertNotRegex(policy, r"http|\*")
-        for file in [*HERE.glob("templates/*"), *HERE.glob("static/*")]:
+        for file in [*HERE.glob("templates/*"), *HERE.glob("static/*.*")]:
             found = re.search(r"https?:|[\"'(]//", file.read_text(encoding="utf-8"))
             self.assertIsNone(found, file.name)
+        library = (HERE / "static/vendor/codemirror.js").read_text(encoding="utf-8")
+        for word in ("fetch(", "XMLHttpRequest", "WebSocket", "sendBeacon", "EventSource", "eval("):
+            self.assertNotIn(word, library)
 
-    @unittest.skipUnless(BROWSER, "needs Chrome or Edge")
-    def test_real_browser(self):
-        """Failed saves, a conflict, Ctrl+S, click to edit, click off and the popup."""
-        bad = BadConnection(self.app, self.client.get_cookie("diary_fake").value)
+    def drive_browser(self, driver, failures=()):
+        """Open the test entry in a hidden browser and let `driver` use the page."""
+        bad = BadConnection(self.app, self.client.get_cookie("diary").value, driver, failures)
         server = make_server("127.0.0.1", 0, bad, threaded=True)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.shutdown)
@@ -277,6 +289,43 @@ class DiaryTest(unittest.TestCase):
         finally:
             browser.terminate()
             browser.wait()
+        return bad
+
+    @unittest.skipUnless(BROWSER, "needs Chrome or Edge")
+    def test_real_browser_formatting(self):
+        """What the import makes must look like Journey, and typing must be stored exactly."""
+        text, _ = html_to_marks("<h2>Plan</h2><p>a <b>bold <i>both</i></b> *sigh* 5*3*2</p><p># not a "
+                                "heading</p><ul><li>one</li></ul><blockquote>said</blockquote><p>&lt;b&gt;</p>")
+        self.save(text + "\n[photo: gone.png]", 0, final=True)
+        result = self.drive_browser(FORMAT_DRIVER).result
+        self.assertNotIn("error", result, result)
+        self.assertEqual(result["lines"], ["Plan", "a bold both *sigh* 5*3*2", "# not a heading", "• one",
+                                           "said", "<b>", "Photo not found: gone.png"])
+        self.assertEqual(result["bold"], ["bold", "both"])
+        self.assertTrue(result["libraryStyled"])
+        self.assertTrue(result["oneLineHigh"])
+        self.assertEqual(result["activeLine"], "- one")
+        self.assertEqual(result["plainShown"], result["stored"])
+        self.assertEqual(self.store.entry(ID)["text"],
+                         text.replace("- one", "- one\n- two **three**") + "\n[photo: gone.png]")
+
+    @unittest.skipUnless(BROWSER, "needs Chrome or Edge")
+    def test_real_browser_photos(self):
+        """Paste, drag and choose a picture; a wrong file is refused with a message."""
+        self.save("first line\nlast line", 0, final=True)
+        result = self.drive_browser(PHOTO_DRIVER).result
+        self.assertNotIn("error", result, result)
+        text = self.store.entry(ID)["text"]
+        photo = r"\[photo: [\d-]+-[0-9a-f]+\.png\]\n"
+        self.assertRegex(text, rf"^first line\n{photo}{photo}\nlast line\n{photo}$")
+        self.assertEqual(result["shown"], 3)
+        self.assertIn("notes.txt was not added: Only png", result["message"])
+        self.assertEqual(len(list(self.app.extensions["photos"].iterdir())), 3)
+
+    @unittest.skipUnless(BROWSER, "needs Chrome or Edge")
+    def test_real_browser(self):
+        """Failed saves, a conflict, Ctrl+S, click to edit, click off and the popup."""
+        bad = self.drive_browser(DRIVER, ["save never arrives", "reply never arrives"])
         self.assertNotIn("error", bad.result, bad.result)
         self.assertEqual(bad.result, {"afterFailure": "first", "afterReconnect": "first second",
                                       "final": "first second mine\n\nfrom elsewhere",
@@ -296,18 +345,18 @@ class DiaryTest(unittest.TestCase):
 
 
 class BadConnection:
-    """Sits between browser and app. Loses one save, then loses one reply."""
+    """Sits between browser and app. Can lose a save or lose a reply."""
 
-    def __init__(self, app, cookie):
+    def __init__(self, app, cookie, driver="", failures=()):
         self.app, self.cookie = app, cookie
-        self.failures = ["save never arrives", "reply never arrives"]
+        self.driver, self.failures = DRIVER_START + driver + DRIVER_END, list(failures)
         self.result, self.finished = None, threading.Event()
 
     def __call__(self, environ, start_response):
-        environ["HTTP_COOKIE"] = "diary_fake=" + self.cookie
+        environ["HTTP_COOKIE"] = "diary=" + self.cookie
         path = environ["PATH_INFO"]
         if path == "/driver.js":
-            reply = Response(DRIVER, mimetype="text/javascript")
+            reply = Response(self.driver, mimetype="text/javascript")
         elif path == "/result":
             self.result = json.loads(environ["wsgi.input"].read(int(environ["CONTENT_LENGTH"])))
             self.finished.set()
@@ -324,21 +373,29 @@ class BadConnection:
         return reply(environ, start_response)
 
 
-DRIVER = """
+DRIVER_START = """
 // Pressing Save reloads the page, so each load runs the next step.
 const result = JSON.parse(sessionStorage.getItem("result") || "{}");
 const step = Number(sessionStorage.getItem("step") || 0);
-const type = (text) => { box.value = text; box.dispatchEvent(new Event("input")); };
+const type = (text) => view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
 const until = async (check) => { while (!check()) await new Promise(r => setTimeout(r, 50)); };
 const nextLoad = () => {
   sessionStorage.setItem("result", JSON.stringify(result));
   sessionStorage.setItem("step", step + 1);
 };
-const reading = () => !reader.hidden && editor.hidden;
+const reading = () => editor.className === "reading" && !view.contentDOM.isContentEditable;
+const clickLine = (number) => {   // at the right-hand end of that line
+  const line = document.querySelectorAll(".cm-line")[number];
+  const area = line.getBoundingClientRect();
+  line.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: area.right - 3, clientY: area.top + 8 }));
+};
 const clickOff = () => {
   document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
   document.body.click();
 };
+"""
+
+DRIVER = """
 const steps = [async () => {
   titleBox.value = "My title";
   type("first");
@@ -365,15 +422,15 @@ const steps = [async () => {
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true }));
 }, async () => {
   result.readAfterSave = reading();
-  result.titleShown = reader.querySelector("h1").textContent === "My title"
+  result.titleShown = titleBox.value === "My title" && titleBox.readOnly
     && timeline.querySelector(".current b + small, .current .words b").textContent === "My title";
-  reader.querySelector("p").click();
-  result.clickEdits = !reading() && box.selectionEnd === "first second mine".length;
+  clickLine(0);
+  result.clickEdits = !reading() && view.state.selection.main.head === "first second mine".length;
   nextLoad();
   clickOff();
 }, async () => {
   result.readAfterClickOff = reading();
-  reader.click();
+  clickLine(0);
   type(box.value + "oops");
   clickOff();
   result.popupClickOff = leaveDialog.open;
@@ -402,10 +459,73 @@ const steps = [async () => {
   result.newDiscarded = items.length === 0;
   await fetch("/result", { method: "POST", body: JSON.stringify(result) });
 }];
+"""
+
+DRIVER_END = """
 const report = (error) => fetch("/result", { method: "POST",
   body: JSON.stringify({ ...result, step, error: String(error), status: statusText.textContent }) });
 setTimeout(() => report("this step took too long"), 15000);
 steps[step]().catch(report);
+"""
+
+FORMAT_DRIVER = """
+const press = (key, more = {}) => view.contentDOM.dispatchEvent(
+  new KeyboardEvent("keydown", { key, keyCode: key.toUpperCase().charCodeAt(0), bubbles: true, cancelable: true, ...more }));
+const lineTexts = () => [...document.querySelectorAll(".cm-line")].map((line) => line.textContent);
+const steps = [async () => {
+  await until(() => document.querySelector("#rich .bad"));
+  result.lines = lineTexts();
+  result.bold = [...document.querySelectorAll(".fmt-bold")].map((b) => b.textContent);
+  result.libraryStyled = getComputedStyle(document.querySelector(".cm-editor")).display === "flex";
+  // A line with hidden marks must stay one line high.
+  const heights = [...document.querySelectorAll(".cm-line")].map((line) => line.offsetHeight);
+  result.oneLineHigh = heights[1] === heights[2];
+  clickLine(3);
+  await until(() => lineTexts()[3] !== "• one");
+  result.activeLine = lineTexts()[3];
+  press("Enter", { keyCode: 13 });
+  document.execCommand("insertText", false, "two ");   // like real typing
+  await until(() => box.value.includes("- two "));
+  press("b", { ctrlKey: true });
+  document.execCommand("insertText", false, "three");
+  await until(() => box.value.includes("**three**"));
+  await until(() => statusText.textContent === "Draft saved");
+  result.stored = view.state.doc.toString();
+  find("plain").click();
+  result.plainShown = !box.hidden && richBox.hidden && box.value;
+  find("plain").click();
+  await fetch("/result", { method: "POST", body: JSON.stringify(result) });
+}];
+"""
+
+PHOTO_DRIVER = """
+const steps = [async () => {
+  const canvas = document.createElement("canvas");
+  const picture = await new Promise((done) => canvas.toBlob(done));
+  const withFile = (content, name) => {
+    const data = new DataTransfer();
+    data.items.add(new File([content], name, { type: content.type }));
+    return data;
+  };
+  const added = (count) => until(() => !addingPhotos && box.value.split("[photo: ").length === count + 1);
+  clickLine(0);
+  view.contentDOM.dispatchEvent(new ClipboardEvent("paste",
+    { bubbles: true, cancelable: true, clipboardData: withFile(picture, "a.png") }));
+  await added(1);
+  find("photo-files").files = withFile(picture, "b.png").files;
+  find("photo-files").dispatchEvent(new Event("change"));
+  await added(2);
+  const last = [...document.querySelectorAll(".cm-line")].at(-1).getBoundingClientRect();
+  view.contentDOM.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true,
+    clientX: last.right - 3, clientY: last.top + 8, dataTransfer: withFile(picture, "c.png") }));
+  await added(3);
+  await until(() => [...document.querySelectorAll(".photo")].every((image) => image.naturalWidth > 0));
+  result.shown = document.querySelectorAll(".photo").length;
+  await until(() => statusText.textContent === "Draft saved");
+  await addPhotos([new File(["hello"], "notes.txt")]);
+  result.message = statusText.textContent;
+  await fetch("/result", { method: "POST", body: JSON.stringify(result) });
+}];
 """
 
 if __name__ == "__main__":

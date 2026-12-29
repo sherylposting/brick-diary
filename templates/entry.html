@@ -1,5 +1,4 @@
 {% extends "base.html" %}
-{% macro words(parts) %}{% for bold, part in parts %}{% if bold %}<b>{{ part }}</b>{% else %}{{ part }}{% endif %}{% endfor %}{% endmacro %}
 {% block page %}panes{% endblock %}
 {% block timeline %}{% include "timeline.html" %}{% endblock %}
 {% block content %}
@@ -14,23 +13,14 @@
   {% endif %}
 </p>
 
-{# Reading. Every line of the text becomes exactly one p, h2, li or img: editor.js counts them. #}
-<article id="reader" {% if trash %}class="in-trash"{% else %}tabindex="0" title="Click to edit" {{ "hidden" if editing }}{% endif %}>
-{% if shown_title %}<h1>{{ shown_title }}</h1>{% endif %}
-{% for kind, content in blocks %}
-  {% if kind == "photo" and content in photos %}<img src="{{ url_for('photo', name=content) }}" alt="{{ content }}" loading="lazy">
-  {% elif kind == "photo" %}<p class="bad">Photo not found: {{ content }}</p>
-  {% elif kind == "time" %}<h2>{{ content }}</h2>
-  {% elif kind == "list" %}<ul>{% for item in content %}<li>{{ words(item) }}</li>{% endfor %}</ul>
-  {% else %}<p>{{ words(content) }}</p>{% endif %}
-{% endfor %}
-</article>
-
-{% if not trash %}
-{# Writing. #}
-<section id="editor" {{ "hidden" if not editing }}>
-  <p class="row">
+{# The same boxes are used for reading and writing. The class decides how they look. #}
+<section id="editor" class="{{ 'in-trash' if trash else 'writing' if editing else 'reading' }}">
+  {% if not trash %}
+  <p class="row" id="tools">
     <button id="save" class="main-button" title="Ctrl+S">Save</button>
+    <button id="add-photo">Add photo</button>
+    <input type="file" id="photo-files" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden>
+    <button id="plain">Plain text</button>
     <span id="status" role="status"></span>
     <a id="login-again" href="/login" target="_blank" hidden>Log in again in a new tab</a>
   </p>
@@ -42,14 +32,19 @@
     <button id="use-other">Use the other text</button>
     <button id="use-both">Join both</button>
   </section>
-  <input id="title" value="{{ entry.title }}" data-saved="{{ entry.saved_title }}" placeholder="Title" aria-label="Title" autocomplete="off">
+  {% endif %}
+  <input id="title" value="{{ entry.title }}" data-saved="{{ entry.saved_title }}" placeholder="Title" aria-label="Title" autocomplete="off" {{ "readonly" if trash or not editing }}>
+  <div id="rich" hidden></div>
   {# The line break after each textarea tag is needed: browsers drop the first one. #}
-  <textarea id="box" data-id="{{ entry.id }}" data-rev="{{ entry.rev }}" data-written="{{ when.isoformat() }}" autocomplete="off" aria-label="Entry">
+  <textarea id="box" data-id="{{ entry.id }}" data-rev="{{ entry.rev }}" data-written="{{ when.isoformat() }}" data-nonce="{{ g.nonce }}" autocomplete="off" aria-label="Entry" {{ "readonly" if trash or not editing }}>
 {{ entry.text }}</textarea>
   <textarea id="saved-text" autocomplete="off" hidden>
 {{ entry.saved_text }}</textarea>
 </section>
+<script src="/static/vendor/codemirror.js"></script>
+<script src="/static/richtext.js"></script>
 
+{% if not trash %}
 <dialog id="leave" aria-labelledby="leave-title">
   <h2 id="leave-title">Save this entry?</h2>
   <p>You have changes that are only a draft. Discarded text can still be found in

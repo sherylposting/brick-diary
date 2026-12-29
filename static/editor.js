@@ -2,7 +2,6 @@
 const find = (id) => document.getElementById(id);
 const box = find("box");
 const titleBox = find("title");
-const reader = find("reader");
 const editor = find("editor");
 const statusText = find("status");
 const conflictBox = find("conflict");
@@ -20,6 +19,9 @@ let busy = false;                         // true while waiting for the server
 let failed = false;                       // true after a failure, until one works
 let conflict = null;                      // the server's newer text, if there is one
 let timer = null;
+let editing = editor.className === "writing"; // false while reading
+let plain = localStorage.getItem("plainEditor") === "yes"; // your choice, no diary text
+let addingPhotos = false;                 // true while photos are being sent
 let destination = null;                   // link to follow after saving, if any
 
 const unsaved = () => pending !== null || conflict !== null || content() !== stored;
@@ -30,10 +32,12 @@ function setContent(packed) {
   const { title, text } = JSON.parse(packed);
   titleBox.value = title;
   box.value = text;
+  copyIntoRich(); // this and the other "Rich" functions are in richtext.js
 }
 
 function lockTyping(locked) {
-  titleBox.readOnly = box.readOnly = locked;
+  titleBox.readOnly = box.readOnly = locked || !editing;
+  setRichEditable(editing && !locked);
 }
 
 function show(message, bad = false) {
@@ -116,6 +120,7 @@ function openPage(link) {
 }
 
 async function saveEntry(link = null) {
+  if (addingPhotos) return show("Wait until the photo is added, then save.", true);
   if (!isDraft()) return stopEditing();
   destination = link;
   lockTyping(true); // nothing can be typed between the draft and the Save
@@ -153,7 +158,7 @@ function askBeforeLeaving(link = null) {
   answer("leave-save", () => saveEntry(link));
   answer("leave-draft", async () => { if (await sendAll()) openPage(link); });
   answer("leave-discard", () => discard(link));
-  answer("leave-cancel", () => box.focus());
+  answer("leave-cancel", () => focusText());
   find("leave-draft").hidden = link === null; // only makes sense when going elsewhere
   leaveDialog.showModal();
 }
@@ -189,22 +194,114 @@ find("use-both").onclick = () => choose(
 
 // --- Typing and clicking ----------------------------------------------------
 
-function startEditing(event) {
-  if (String(getSelection())) return; // you were selecting text to copy
-  // Put the cursor at the end of the line that was clicked.
-  const kinds = "p, h2, li, img";
-  const line = [...reader.querySelectorAll(kinds)].indexOf(event.target.closest(kinds));
-  const before = line < 0 ? box.value : box.value.split("\n").slice(0, line + 1).join("\n");
-  reader.hidden = true;
-  editor.hidden = false;
-  if (event.target.closest("h1")) return titleBox.focus();
+function focusText(place = box.value.length) {
+  if (!plain) return focusRich(place);
   box.focus();
-  box.setSelectionRange(before.length, before.length);
+  box.setSelectionRange(place, place);
 }
 
-reader.addEventListener("click", startEditing);
-reader.addEventListener("keydown", (event) => {
-  if (event.key !== "Enter") return;
+function startEditing(event) {
+  if (editing || String(getSelection())) return; // or you were selecting text to copy
+  let place = box.value.length;
+  if (event.target === box) place = box.selectionStart;
+  else if (event.type === "click") place = view.posAtCoords({ x: event.clientX, y: event.clientY }) ?? place;
+  editing = true;
+  editor.className = "writing";
+  richBox.removeAttribute("tabindex");
+  lockTyping(false);
+  if (event.target === titleBox) titleBox.focus();
+  else focusText(place);
+}
+
+// --- Photos: button, paste and drag --------------------------------------------
+
+// Put the photo's line below the line the cursor is on.
+function insertPhotoLine(name) {
+  const text = box.value;
+  const place = plain ? box.selectionEnd : view.state.selection.main.head;
+  const lineStart = text.slice(0, place).lastIndexOf("\n") + 1;
+  const nextBreak = text.indexOf("\n", place);
+  const lineEnd = nextBreak < 0 ? text.length : nextBreak;
+  const emptyLine = text.slice(lineStart, lineEnd).trim() === "";
+  const insert = (emptyLine ? "" : "\n") + `[photo: ${name}]\n`;
+  if (plain) {
+    box.setRangeText(insert, lineEnd, lineEnd, "end");
+    box.dispatchEvent(new Event("input")); // start the autosave
+  } else {
+    view.dispatch({ changes: { from: lineEnd, insert }, scrollIntoView: true,
+                    selection: { anchor: lineEnd + insert.length } });
+  }
+}
+
+async function addPhotos(files) {
+  if (box.readOnly || addingPhotos) return show("Photo not added. Try again in a moment.", true);
+  addingPhotos = true;
+  let problem = null;
+  for (const file of files) {
+    show("Adding photo…");
+    try {
+      const form = new FormData();
+      form.append("photo", file);
+      const reply = await fetch("/api/photo", {
+        method: "POST", body: form, signal: AbortSignal.timeout(120000) });
+      find("login-again").hidden = reply.status !== 401;
+      const answer = await reply.json();
+      if (!reply.ok) throw new Error(answer.error);
+      insertPhotoLine(answer.name); // only now, when the PC has the whole photo
+    } catch (error) {
+      problem = `${file.name} was not added: ${error.message}`;
+    }
+  }
+  addingPhotos = false;
+  if (await sendAll() && problem) show(problem, true);
+}
+
+find("add-photo").onclick = () => find("photo-files").click();
+find("photo-files").onchange = (event) => {
+  addPhotos([...event.target.files]);
+  event.target.value = ""; // so the same photo can be chosen again
+};
+// "true" means before CodeMirror, which would insert a dropped file as text.
+document.addEventListener("paste", (event) => {
+  const files = [...event.clipboardData.files];
+  if (!editing || !files.length || event.clipboardData.getData("text/plain")) return;
+  event.preventDefault();
+  event.stopPropagation();
+  addPhotos(files);
+}, true);
+const hasFiles = (event) => event.dataTransfer.types.includes("Files");
+document.addEventListener("dragover", (event) => {
+  if (hasFiles(event)) event.preventDefault(); // allow dropping
+}, true);
+document.addEventListener("drop", (event) => {
+  if (!hasFiles(event)) return;
+  event.preventDefault(); // otherwise the browser leaves the diary and opens the file
+  event.stopPropagation();
+  const files = [...event.dataTransfer.files];
+  startEditing(event);
+  const place = plain ? null : view.posAtCoords({ x: event.clientX, y: event.clientY });
+  if (place !== null) focusRich(place);
+  addPhotos(files);
+}, true);
+
+// --- Plain text or formatted ------------------------------------------------------
+
+function showPlainOrRich() {
+  box.hidden = !plain;
+  richBox.hidden = plain;
+  find("plain").textContent = plain ? "Formatted" : "Plain text";
+}
+
+find("plain").onclick = () => {
+  plain = !plain;
+  localStorage.setItem("plainEditor", plain ? "yes" : "no");
+  copyIntoRich(); // it may have missed typing in the plain box
+  showPlainOrRich();
+  focusText();
+};
+editor.addEventListener("click", startEditing);
+richBox.addEventListener("keydown", (event) => {
+  if (editing || event.key !== "Enter") return;
   event.preventDefault();
   startEditing(event);
 });
@@ -225,7 +322,7 @@ for (const field of [titleBox, box]) {
 titleBox.addEventListener("keydown", (event) => {
   if (event.key !== "Enter") return;
   event.preventDefault();
-  box.focus();
+  focusText(0);
 });
 document.addEventListener("visibilitychange", () => send());
 
@@ -233,8 +330,8 @@ document.addEventListener("keydown", (event) => {
   const popup = document.querySelector("dialog[open]");
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
     event.preventDefault(); // not the browser's own "save page"
-    if (!editor.hidden && !popup) saveEntry();
-  } else if (event.key === "Escape" && !editor.hidden && !popup) {
+    if (editing && !popup) saveEntry();
+  } else if (event.key === "Escape" && editing && !popup) {
     event.preventDefault();
     clickedOff();
   }
@@ -244,14 +341,14 @@ document.addEventListener("keydown", (event) => {
 // selecting text and letting go of the mouse outside the box would count too.
 let beganOutside = false;
 document.addEventListener("pointerdown", (event) => {
-  beganOutside = !editor.hidden && !event.target.closest("#editor, #timeline, dialog, a, button");
+  beganOutside = editing && !event.target.closest("#editor, #timeline, dialog, a, button");
 });
 document.addEventListener("click", (event) => {
   const link = event.target.closest("a[href]");
   if (event.defaultPrevented) return; // the list is selecting entries
   if (link) {
     const staysHere = link.target || "stays" in link.dataset || event.ctrlKey || event.metaKey || event.shiftKey;
-    if (editor.hidden || staysHere || !isDraft()) return;
+    if (!editing || staysHere || !isDraft()) return;
     event.preventDefault();
     askBeforeLeaving(link.href);
   } else if (beganOutside && !event.target.closest("#editor, dialog")) {
@@ -260,11 +357,14 @@ document.addEventListener("click", (event) => {
 });
 // Closing the tab: the browser asks, but only if the draft has not reached the PC.
 window.addEventListener("beforeunload", (event) => {
-  if (unsaved()) event.preventDefault();
+  if (unsaved() || addingPhotos) event.preventDefault();
 });
 
-if (!editor.hidden) {
-  box.focus();
-  box.setSelectionRange(box.value.length, box.value.length);
+showPlainOrRich();
+lockTyping(false);
+if (editing) {
+  focusText();
   if (isDraft()) show("Draft, not saved yet");
+} else {
+  richBox.tabIndex = 0; // so the keyboard can reach it; Enter starts editing
 }

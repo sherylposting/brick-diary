@@ -3,7 +3,6 @@
 The Import page uses run_import(). It can also be run without the app:
 Preview, changes nothing:   python import_journey.py journey.zip
 Really import:              python import_journey.py journey.zip --write
-Add --fake to use the test diary instead of the real one.
 
 Everything is read from inside the JSON files; their names do not matter.
 Reports contain only counts, dates and file names, never what you wrote.
@@ -24,27 +23,53 @@ from store import Store
 
 HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
 BLOCKS = HEADINGS | {"p", "div", "blockquote", "pre"}
-LOST = {"i", "em", "u", "s", "del", "strike", "table", "img", "video", "audio"}
+MARKS = {"b": "**", "strong": "**", "i": "*", "em": "*", "s": "~~", "del": "~~", "strike": "~~"}
+LOST = {"u", "table", "img", "video", "audio"}
+
+
+def protect_start(line):
+    """A line that only happens to start like a heading or quote gets a backslash."""
+    return re.sub(r"^(\s*)(#{1,3} |>)", r"\1\\\2", line)
+
+
+def protect_stars(text):
+    return text.replace("*", "\\*").replace("~~", "\\~~")
+
+
+def looks_marked(line):
+    """Would the diary read stars or ~~ in this ordinary text as formatting?"""
+    return bool(re.search(r"\*\S.*\*|~~\S.*~~", line))
 
 
 class ToMarks(HTMLParser):
-    """Turns Journey's HTML into plain text with the diary's marks."""
+    """Turns Journey's HTML into the diary's Markdown."""
 
     def __init__(self):
         super().__init__()
-        self.lines, self.prefix, self.parts = [], "", []  # parts: [is bold, text]
-        self.bold, self.hidden, self.after_br = 0, 0, False
+        self.lines, self.prefix, self.parts = [], "", []  # parts: [marks, text]
+        self.open = Counter()  # how many tags are open for each mark
+        self.heading, self.quote, self.hidden, self.after_br = 0, 0, 0, False
         self.lists, self.links, self.lost = [], [], set()
 
     def end_line(self):
+        raw = "".join(text for _, text in self.parts)
+        protect = looks_marked(raw) or ("*" in raw and any(marks for marks, _ in self.parts))
         line = ""
-        for bold, text in self.parts:
+        for marks, text in self.parts:
+            if protect:
+                text = protect_stars(text)
             core = text.strip()
-            if bold and core:  # "**word** " and not "**word **"
-                start = text.index(core)
-                text = text[:start] + "**" + core + "**" + text[start + len(core):]
+            touching = line.endswith("*") and not text[:1].isspace()
+            if marks and core and not touching:  # "**a***b*" would be unreadable
+                start = text.index(core)  # "**word** " and not "**word **"
+                text = (text[:start] + "".join(marks) + core + "".join(reversed(marks))
+                        + text[start + len(core):])
             line += text
-        self.lines.append((self.prefix + line).rstrip())
+        if self.heading:
+            line = "#" * min(self.heading, 3) + " " + line
+        elif not self.prefix:
+            line = protect_start(line)
+        self.lines.append((("> " if self.quote else "") + self.prefix + line).rstrip())
         self.prefix, self.parts, self.after_br = "", [], False
 
     def add(self, text):
@@ -52,10 +77,11 @@ class ToMarks(HTMLParser):
             text = text.lstrip()
         if not text:
             return
-        if self.parts and self.parts[-1][0] == bool(self.bold):
+        marks = [mark for mark in ("~~", "**", "*") if self.open[mark]]
+        if self.parts and self.parts[-1][0] == marks:
             self.parts[-1][1] += text
         else:
-            self.parts.append([bool(self.bold), text])
+            self.parts.append([marks, text])
         self.after_br = False
 
     def handle_starttag(self, tag, attrs):
@@ -64,8 +90,12 @@ class ToMarks(HTMLParser):
         if tag in BLOCKS or tag in ("li", "ul", "ol"):
             if self.parts:
                 self.end_line()
-        if tag in HEADINGS or tag in ("b", "strong"):
-            self.bold += 1
+        if tag in MARKS:
+            self.open[MARKS[tag]] += 1
+        elif tag in HEADINGS:
+            self.heading = int(tag[1])
+        elif tag == "blockquote":
+            self.quote += 1
         elif tag == "br":
             self.end_line()
             self.after_br = True
@@ -82,8 +112,8 @@ class ToMarks(HTMLParser):
             self.hidden += 1
 
     def handle_endtag(self, tag):
-        if tag in HEADINGS or tag in ("b", "strong"):
-            self.bold = max(0, self.bold - 1)
+        if tag in MARKS:
+            self.open[MARKS[tag]] = max(0, self.open[MARKS[tag]] - 1)
         if tag == "a" and self.links:
             address = self.links.pop()
             if address and address not in "".join(text for _, text in self.parts):
@@ -98,6 +128,8 @@ class ToMarks(HTMLParser):
             if self.parts or self.prefix or empty_line:
                 self.end_line()
             self.after_br = False
+            self.heading = 0
+            self.quote = max(0, self.quote - (tag == "blockquote"))
         elif tag == "li" and (self.parts or self.prefix):
             self.end_line()
 
@@ -114,6 +146,26 @@ def html_to_marks(html):
     if parser.parts or parser.prefix:
         parser.end_line()
     return "\n".join(parser.lines).strip("\n"), parser.lost
+
+
+def markdown_to_marks(text):
+    """Other ways to write the same Markdown: '* item', '__bold__', '_italic_'."""
+    text = re.sub(r"(?m)^(\s*)[*+] ", r"\1- ", text)
+    text = re.sub(r"(?m)^#{4,6} ", "### ", text)
+    text = re.sub(r"(?<!\w)__(\S(?:.*?\S)?)__(?!\w)", r"**\1**", text)
+    return re.sub(r"(?<!\w)_(\S(?:.*?\S)?)_(?!\w)", r"*\1*", text)
+
+
+def to_marks(text, kind):
+    """Convert by what the entry is. Returns (text, formatting that is not kept)."""
+    if kind == "html" or re.search(r"<(p|div|br|ul|ol|li|h[1-6]|strong|b|em|i)\b[^>]*>", text):
+        return html_to_marks(text)
+    if kind == "markdown":
+        return markdown_to_marks(text), set()
+    # Ordinary text: nothing in it was meant as formatting.
+    lines = [protect_start(protect_stars(line) if looks_marked(line) else line)
+             for line in text.split("\n")]
+    return "\n".join(lines), set()
 
 
 def local_time(milliseconds, zone):
@@ -157,10 +209,9 @@ def read_zip(z):
             # Only the kind of error: its message could quote the entry.
             notes["problems"].append(f"{info.filename}: cannot read ({type(error).__name__})")
             continue
-        if kind == "html":
-            text, lost = html_to_marks(text)
-            notes["lost"].update(lost)
-        text = text.replace("\r\n", "\n").strip("\n")
+        text, lost = to_marks(text.replace("\r\n", "\n"), kind)
+        notes["lost"].update(lost)
+        text = text.strip("\n")
         notes["count"][f"entries of type '{kind}'"] += 1
         if not data.get("timezone"):
             notes["count"]["entries without a timezone (this PC's is used)"] += 1
@@ -242,17 +293,15 @@ def run_import(zip_path, store, folder, write):
 
 
 def main():
-    from app import FAKE_DB, REAL_DB  # here, because app.py itself imports this file
+    from app import DIARY_DB  # here, because app.py itself imports this file
     options = argparse.ArgumentParser(description="Import a Journey export into the diary.")
     options.add_argument("zip", help="the zip file from Journey")
     options.add_argument("--write", action="store_true", help="really import")
-    options.add_argument("--fake", action="store_true", help="use the test diary")
     chosen = options.parse_args()
-    db_path = FAKE_DB if chosen.fake else REAL_DB
     # A preview must not create the diary, so open it only if it exists.
-    store = Store(str(db_path)) if chosen.write or db_path.exists() else None
-    print("Diary:", db_path)
-    print("\n".join(run_import(chosen.zip, store, db_path.parent / "photos", chosen.write)))
+    store = Store(str(DIARY_DB)) if chosen.write or DIARY_DB.exists() else None
+    print("Diary:", DIARY_DB)
+    print("\n".join(run_import(chosen.zip, store, DIARY_DB.parent / "photos", chosen.write)))
 
 
 if __name__ == "__main__":

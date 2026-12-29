@@ -11,14 +11,33 @@ input, button, textarea { font: inherit; padding: .4rem .7rem; }
 textarea { width: 100%; height: 65vh; padding: .8rem; line-height: 1.6; }
 textarea, pre, #conflict { border: 1px solid var(--line); border-radius: 6px; }
 pre { font: inherit; padding: .8rem; white-space: pre-wrap; overflow-wrap: anywhere; }
-#reader { min-height: 40vh; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: 6px; cursor: text; }
-#reader:hover, #reader:focus-visible { border-color: var(--accent); outline: none; }
-#reader.in-trash { cursor: auto; border-style: dashed; border-color: var(--line); }
-#reader h1 { margin-top: 0; }
-article p { margin: 0; min-height: 1.5em; white-space: pre-wrap; overflow-wrap: anywhere; }
-article h2 { margin: 1rem 0 .3rem; }
-article ul { margin: 0; }
-article img { display: block; max-width: 100%; margin: .7rem 0; border-radius: 6px; }
+/* Reading: one outlined area you can click. Writing: separate title and text boxes. */
+.reading, .in-trash { min-height: 40vh; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: 6px; }
+.reading { cursor: text; }
+.reading:hover, .reading:focus-within { border-color: var(--accent); }
+.in-trash { border-style: dashed; }
+.reading #tools, .reading #title:placeholder-shown, .in-trash #title:placeholder-shown { display: none; }
+.reading #title, .in-trash #title { padding: 0; border: 0; background: none; color: inherit; outline: none; cursor: inherit; }
+.reading #box, .in-trash #box { border: 0; background: none; color: inherit; }
+.writing #title { background: none; color: inherit; }
+.writing #rich { border: 1px solid var(--line); border-radius: 6px; padding: .5rem .3rem; }
+.writing #rich:focus-within { border-color: var(--accent); }
+#rich { outline: none; }
+#rich .cm-editor { outline: none; }
+#rich .cm-scroller { font: inherit; line-height: 1.6; }
+#rich .cm-content { caret-color: currentColor; }
+.writing #rich .cm-content { min-height: 55vh; }
+.reading #rich .cm-line, .in-trash #rich .cm-line { padding: 0; }
+/* Only .photo: CodeMirror uses tiny invisible images of its own next to hidden marks. */
+#rich .photo { display: block; max-width: 100%; margin: .5rem 0; border-radius: 6px; }
+.fmt-bold { font-weight: bold; }
+.fmt-italic { font-style: italic; }
+.fmt-strike { text-decoration: line-through; }
+.fmt-mark { opacity: .5; font-weight: normal; }
+.fmt-h1, .fmt-h2, .fmt-h3 { font-weight: bold; }
+.fmt-h1 { font-size: 1.5em; }
+.fmt-h2 { font-size: 1.25em; }
+#rich .cm-line.fmt-quote { border-left: 3px solid var(--line); padding-left: .8rem; }
 #conflict { padding: 0 1rem 1rem; margin-bottom: 1rem; }
 dialog { max-width: 30rem; border: 1px solid var(--line); border-radius: 10px; padding: .3rem 1.3rem; }
 dialog::backdrop { background: rgb(0 0 0 / .45); }
@@ -27,7 +46,6 @@ dialog[open], dialog[open]::backdrop { animation: fade-in .3s ease-out; }
 .main-button { padding: .4rem .8rem; text-decoration: none; background: var(--accent); color: light-dark(white, #111); border: 0; border-radius: 6px; }
 #status { margin-left: auto; }
 .bad { color: light-dark(#b00020, #ff9a9a); font-weight: bold; }
-.fake { background: #ffd75e; color: #222; padding: .3rem .7rem; margin-top: 0; }
 #title { width: 100%; margin-bottom: .5rem; font-size: 1.3rem; font-weight: bold; border: 1px solid var(--line); border-radius: 6px; }
 .item { display: flex; gap: .8rem; padding: .6rem; color: inherit; text-decoration: none; border-bottom: 1px solid var(--line); }
 .item:hover, .item.current { background: light-dark(#e8f0f7, #26323d); }
@@ -38,7 +56,7 @@ dialog[open], dialog[open]::backdrop { animation: fade-in .3s ease-out; }
 /* Wide screens show the list beside the entry. Phones show one at a time. */
 @media (min-width: 50rem) {
   .panes { max-width: 75rem; display: grid; grid-template-columns: 20rem 1fr; gap: 0 1.5rem; }
-  .panes > nav, .panes > .fake { grid-column: 1 / -1; }
+  .panes > nav { grid-column: 1 / -1; }
   #timeline { position: relative; height: calc(100vh - 9rem); overflow-y: auto; }
 }
 @media (max-width: 50rem) { .panes:not(.home) #timeline { display: none; } }

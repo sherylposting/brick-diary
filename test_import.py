@@ -1,4 +1,4 @@
-"""Tests the Journey import with the made-up example zip and a temporary diary."""
+"""Tests the Journey import with the made-up example entries and a temporary diary."""
 import io
 import tempfile
 import unittest
@@ -8,10 +8,14 @@ from pathlib import Path
 from werkzeug.security import generate_password_hash
 
 from app import create_app
-from example_journey import EXAMPLES, journey_json, make_big_zip, make_example_zip
-from import_journey import html_to_marks, read_json, run_import
+from example_journey import EXAMPLE_1, add_example, journey_json, make_big_zip
+from import_journey import html_to_marks, read_json, run_import, to_marks
 
-FIRST = EXAMPLES[0][0]
+FIRST = EXAMPLE_1[0]
+SAME_DAY = ("1647308400000-3fe0000000000002", 1647308400000,  # 14 March 2022, 21:40 in New York
+            '<p dir="auto">Example Daily #2</p>\n<ul><li>bread</li></ul>', 0)
+LATE = ("1614659400000-3fe0000000000003", 1614659400000,  # 1 March 2021, 23:30; in London already the 2nd
+        "<p>Written just before midnight.</p>", 1)
 
 
 class ImportTest(unittest.TestCase):
@@ -20,8 +24,10 @@ class ImportTest(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
         self.zip = self.folder / "journey.zip"
-        make_example_zip(self.zip)
-        self.app = create_app(self.folder / "diary" / "test.db", fake=True)
+        with zipfile.ZipFile(self.zip, "w") as z:
+            for example in (EXAMPLE_1, SAME_DAY, LATE):
+                add_example(z, *example)
+        self.app = create_app(self.folder / "diary" / "test.db")
         self.store, self.photos = self.app.extensions["store"], self.app.extensions["photos"]
 
     def run_import(self, write):
@@ -44,7 +50,7 @@ class ImportTest(unittest.TestCase):
         self.assertEqual(first["saved_text"].count("[photo: "), 3)
         # Two entries from the same day stay two entries, in New York time.
         self.assertEqual([e["written_at"] for e in self.store.entries()],
-                         ["2021-03-01T23:30:00", "2020-10-10T21:40:00", "2020-10-10T02:03:41"])
+                         ["2022-03-14T21:40:00", "2022-03-14T02:03:41", "2021-03-01T23:30:00"])
         with zipfile.ZipFile(self.zip) as z:
             pictures = [name for name in z.namelist() if name.endswith(".png")]
             self.assertEqual(len(pictures), 4)
@@ -63,7 +69,7 @@ class ImportTest(unittest.TestCase):
     def test_big_example(self):
         make_big_zip(self.zip)
         report = self.run_import(write=False)
-        self.assertIn("Found 150 entries", report)
+        self.assertIn("Found 151 entries", report)
         self.assertIn("Problems: 0", report)
 
     def test_file_names_do_not_matter(self):
@@ -102,12 +108,24 @@ class ImportTest(unittest.TestCase):
             "<p>a</p><p></p><p></p><p>b</p>": "a\n\n\nb",
             "<ul><li><p>x</p></li><li>y<ul><li>z</li></ul></li></ul><p>end</p>": "- x\n- y\n  - z\nend",
             "<ol><li>x</li><li>y</li></ol>": "1. x\n2. y",
-            "<h2>Title</h2><p><b>a </b><b>b</b>c</p>": "**Title**\n**a b**c",
+            "<h2>Title</h2><p><b>a </b><b>b</b>c</p>": "## Title\n**a b**c",
+            "<p><b>a <i>b</i></b> <s>c</s><u>d</u></p>": "**a** ***b*** ~~c~~d",
+            "<p><b>a</b><i>b</i></p>": "**a**b",
+            "<blockquote><p>x</p><p>y</p></blockquote><p>z</p>": "> x\n> y\nz",
+            "<p>*sigh* 5 * 3</p><p># of days</p><p>2 * 2</p>": "\\*sigh\\* 5 \\* 3\n\\# of days\n2 * 2",
+            "<p><b>so*</b> tired</p>": "**so\\*** tired",
             '<p>see <a href="https://x.example">this</a></p>': "see this (https://x.example)",
             "<div><p>a</p></div><p>&lt;b&gt;</p>": "a\n<b>",
             "no tags": "no tags",
         }.items():
             self.assertEqual(html_to_marks(html)[0], text, html)
+
+
+    def test_other_entry_types(self):
+        self.assertEqual(to_marks("* a\n__b__ _c_ snake_case_name\n#### d", "markdown")[0],
+                         "- a\n**b** *c* snake_case_name\n### d")
+        self.assertEqual(to_marks("*sigh*\n# 1 fan\n2 * 2", "text")[0], "\\*sigh\\*\n\\# 1 fan\n2 * 2")
+        self.assertEqual(to_marks("<p>a <b>b</b></p>", "no type")[0], "a **b**")
 
 
 if __name__ == "__main__":

@@ -1,10 +1,9 @@
-"""Diary web app.  Fake entries: python app.py --fake    Real diary: python app.py"""
+"""Diary web app. Run: python app.py"""
 import calendar
 import getpass
 import json
 import re
 import secrets
-import sys
 import tempfile
 import threading
 import time
@@ -13,16 +12,15 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from flask import (Flask, abort, jsonify, redirect, render_template, request,
+from flask import (Flask, abort, g, jsonify, redirect, render_template, request,
                    send_file, send_from_directory, session, url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from import_journey import run_import
-from marks import PHOTO_TYPES, attached_names, split_entry, summary
+from marks import PHOTO_TYPES, attached_names, photo_ending, summary
 from store import Store
 
-REAL_DB = Path.home() / "DiaryData" / "diary.db"  # outside the project and Git
-FAKE_DB = Path(__file__).parent / "fake-data" / "fake.db"
+DIARY_DB = Path.home() / "brick-diary-data" / "diary.db"  # outside the project and Git
 MAX_TRIES, TRY_WINDOW = 5, 300  # 5 wrong passwords per 300 seconds
 
 
@@ -48,7 +46,7 @@ def for_list(entries):
             for e in entries]
 
 
-def create_app(db_path, fake=False):
+def create_app(db_path):
     app = Flask(__name__)
     store = Store(str(db_path))
     photos = Path(db_path).resolve().parent / "photos"  # next to the database
@@ -59,7 +57,7 @@ def create_app(db_path, fake=False):
         store.set_setting("secret_key", secrets.token_hex(32))
     app.config.update(
         SECRET_KEY=store.get_setting("secret_key"),  # signs the login cookie
-        SESSION_COOKIE_NAME="diary_fake" if fake else "diary",
+        SESSION_COOKIE_NAME="diary",
         SESSION_COOKIE_HTTPONLY=True,  # page scripts cannot read the cookie
         SESSION_COOKIE_SAMESITE="Strict",  # other sites cannot make use of it
         PERMANENT_SESSION_LIFETIME=timedelta(hours=12),  # counted from last use
@@ -68,14 +66,11 @@ def create_app(db_path, fake=False):
     app.extensions["store"], app.extensions["photos"] = store, photos
     tries, tries_lock = [], threading.Lock()
 
-    @app.context_processor
-    def for_every_template():
-        return {"fake": fake}
-
     # --- Security: runs around every request -------------------------------
 
     @app.before_request
     def guard():
+        g.nonce = secrets.token_urlsafe(16)  # see headers() below
         origin = request.headers.get("Origin")
         if request.method == "POST" and origin and urlsplit(origin).netloc != request.host:
             abort(403)  # the form or script was on some other site
@@ -90,7 +85,9 @@ def create_app(db_path, fake=False):
     def headers(response):
         # The browser itself blocks anything that is not from this server.
         response.headers["Content-Security-Policy"] = (
-            "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self';"
+            # CodeMirror adds its own styles; only code that knows this one-time code may.
+            f"default-src 'none'; script-src 'self'; style-src 'self' 'nonce-{g.get('nonce', '')}';"
+            " connect-src 'self';"
             " img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
         response.headers["Cache-Control"] = "no-store"  # leave no copies on disk
         response.headers["Referrer-Policy"] = "same-origin"
@@ -173,12 +170,9 @@ def create_app(db_path, fake=False):
             day = parse_day(request.args["day"]) if "day" in request.args else date.today()
             when = datetime.combine(day, datetime.now().time().replace(microsecond=0))
         official = entry["saved_title"], entry["saved_text"]
-        # Reading shows the last real Save. Trash has no editor, so it shows any draft.
-        title, text = (entry["title"], entry["text"]) if entry["trashed"] else official
         return render_template(
-            "entry.html", entry=entry, when=when, trash=entry["trashed"], shown_title=title,
+            "entry.html", entry=entry, when=when, trash=entry["trashed"],
             items=for_list(store.entries(trash=entry["trashed"])),
-            blocks=split_entry(text), photos={file.name for file in photos.iterdir()},
             # An unfinished draft or an empty entry opens ready for writing.
             editing=(entry["title"], entry["text"]) != official or not any(official))
 
@@ -189,6 +183,20 @@ def create_app(db_path, fake=False):
             abort(404)
         # send_from_directory refuses names that point outside the photos folder.
         return send_from_directory(photos, name, mimetype=kind)
+
+    @app.post("/api/photo")
+    def add_photo():
+        """Store one photo under a new name and return that name."""
+        file = request.files["photo"]
+        ending = photo_ending(file.stream.read(12))
+        if not ending:
+            return jsonify(error="Only png, jpg, gif and webp pictures work."), 415
+        file.stream.seek(0)
+        name = f"{date.today()}-{secrets.token_hex(6)}{ending}"
+        part = photos / (name + ".part")  # renamed when complete, so no half photos
+        file.save(part)
+        part.replace(photos / name)
+        return jsonify(name=name)
 
     @app.post("/api/entry/<entry_id>")
     def save_entry(entry_id):
@@ -293,22 +301,16 @@ def create_app(db_path, fake=False):
 
 
 def main():
-    fake = "--fake" in sys.argv
-    app = create_app(FAKE_DB if fake else REAL_DB, fake)
+    app = create_app(DIARY_DB)
     store = app.extensions["store"]
-    if fake:
-        from fake_entries import add_fake_entries
-        add_fake_entries(store, app.extensions["photos"])
-        print("FAKE entries. The password is: fake")
     while not store.get_setting("password"):
         first = getpass.getpass("Choose a diary password (10+ characters, typing is hidden): ")
         if len(first) >= 10 and first == getpass.getpass("Same password again: "):
             store.set_setting("password", generate_password_hash(first))
         else:
             print("Too short, or the two did not match. Try again.")
-    port = 5001 if fake else 5000
-    print(f"Open http://127.0.0.1:{port} in your browser. Press Ctrl+C here to stop.")
-    app.run(host="127.0.0.1", port=port, debug=False)
+    print("Open http://127.0.0.1:5000 in your browser. Press Ctrl+C here to stop.")
+    app.run(host="127.0.0.1", port=5000, debug=False)
 
 
 if __name__ == "__main__":

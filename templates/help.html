@@ -20,15 +20,19 @@
     You can also join both.</li>
 </ul>
 
-<h2>Bold, bullets, times and photos</h2>
-<p>Type these marks while writing, then press <b>Save</b> to see the result.</p>
+<h2>Formatting</h2>
+<p>Type Markdown and it is formatted as you write. The marks show only on the line you are editing.</p>
 <ul>
-  <li>Bold: <code>**important**</code></li>
-  <li>Bullets: start each line with a dash and a space, like <code>- milk</code></li>
-  <li>Time: a time alone on a line, like <code>21:40</code>, becomes a small heading.</li>
-  <li>Photo: <code>[photo: name.png]</code> alone on a line shows that file from the photos folder,
-    <code>{{ photos }}</code>. It can show png, jpg, gif and webp files. Removing the line hides
-    the photo but does not delete the file.</li>
+  <li>Bold: <code>**important**</code> or Ctrl+B. Italics: <code>*really*</code> or Ctrl+I.
+    Crossed out: <code>~~oops~~</code></li>
+  <li>Headings: <code># Big</code>, <code>## Medium</code>, <code>### Small</code>.
+    Quotes: <code>&gt; words</code></li>
+  <li>Bullets: <code>- milk</code>. Enter continues the list; Enter on an empty item ends it.</li>
+  <li>To show a star as a star, put a backslash before it: <code>\*sigh\*</code></li>
+  <li>Photos: click <b>Add photo</b>, paste with Ctrl+V, or drag pictures into the entry. png, jpg, gif
+    and webp work. Each photo is a line like <code>[photo: name.jpg]</code>, which you can move or
+    remove. The files are in <code>{{ photos }}</code>.</li>
+  <li><b>Plain text</b> switches to a simple box, in case the formatted one ever misbehaves.</li>
 </ul>
 
 <h2>Finding and undoing</h2>
@@ -46,12 +50,9 @@
 </ul>
 
 <h2>Starting and stopping</h2>
-<p>In PowerShell, go to the <code>diary-app</code> folder and run one of these. Ctrl+C stops the app.</p>
-<ul>
-  <li>Test diary: <code>.venv\Scripts\python app.py --fake</code></li>
-  <li>Real diary: <code>.venv\Scripts\python app.py</code></li>
-</ul>
-<p>The diary you have open now is stored in <code>{{ path }}</code>.</p>
+<p>In PowerShell, go to the app's folder and run <code>.venv\Scripts\python app.py</code>.
+  Ctrl+C stops it.</p>
+<p>Your diary is stored in <code>{{ path }}</code>.</p>
 
 <h2>Changing settings</h2>
 <p>Settings are lines in the code. Open the file, search for the name, change the value and save.
@@ -60,37 +61,39 @@
   <tr><th>Setting</th><th>File</th><th>Search for</th></tr>
   <tr><td>How long a login lasts</td><td>app.py</td><td>PERMANENT_SESSION_LIFETIME</td></tr>
   <tr><td>Wrong passwords allowed, and the wait in seconds</td><td>app.py</td><td>MAX_TRIES</td></tr>
-  <tr><td>Where the real diary is stored. Stop the app and move the old file and the photos
-    folder yourself, or the app starts an empty diary.</td><td>app.py</td><td>REAL_DB</td></tr>
+  <tr><td>Where the diary is stored. Stop the app and move the old file and the photos
+    folder yourself, or the app starts an empty diary.</td><td>app.py</td><td>DIARY_DB</td></tr>
   <tr><td>How long added text is grouped into one version</td><td>store.py</td><td>GROUP_FOR</td></tr>
   <tr><td>Wait before autosaving, in thousandths of a second</td><td>static/editor.js</td><td>sendIn(1000)</td></tr>
   <tr><td>Colors, text size and page width</td><td>static/style.css</td><td>:root and body</td></tr>
 </table>
 
-<h2>Changing the real diary's password</h2>
+<h2>Changing the password</h2>
 <p>Stop the app, then run this. It removes the old password and logs out every device.
   Your entries are not touched.</p>
-<pre>.venv\Scripts\python -c "from app import *; s = Store(str(REAL_DB)); s.set_setting('password', ''); s.set_setting('secret_key', '')"</pre>
-<p>Start the real diary again and it asks for a new password.</p>
+<pre>.venv\Scripts\python -c "from app import *; s = Store(str(DIARY_DB)); s.set_setting('password', ''); s.set_setting('secret_key', '')"</pre>
+<p>Start the app again and it asks for a new password.</p>
 
 <h2>Importing from Journey</h2>
 <p>Export a zip from Journey, open <a href="/import">Import</a> and choose it. You see a preview first.
   Entries that are already there are skipped, so it is safe to run twice.</p>
-<p>To practise, start the test diary and import <code>example-journey.zip</code> (3 entries)
-  or <code>example-journey-big.zip</code> (150 entries) from the <code>diary-app</code> folder.</p>
+<p><code>example-journey-big.zip</code>, in the app's folder, is a made-up export to try this with. Its
+  entries are added to your diary; use Select and Trash to remove them again.</p>
 
 <h2>The code files</h2>
 <table class="help">
   <tr><th>File</th><th>What it does</th></tr>
   <tr><td>app.py</td><td>Starts the app, checks the login, and answers every page request</td></tr>
   <tr><td>store.py</td><td>Reads and writes the database: saving, versions and conflicts</td></tr>
-  <tr><td>marks.py</td><td>Finds bold, bullets, times and photos for reading</td></tr>
+  <tr><td>marks.py</td><td>Finds photos and removes marks for the entry list</td></tr>
+  <tr><td>static/richtext.js</td><td>Draws bold, headings, bullets and photos while you write</td></tr>
+  <tr><td>static/vendor/codemirror.js</td><td>CodeMirror, the ready-made text editor. Not meant to be read;
+    codemirror-build/ says how it was made</td></tr>
   <tr><td>static/editor.js</td><td>Drafts, Save, popups, retries and the "which text" question, in the browser</td></tr>
   <tr><td>static/timeline.js</td><td>The entry list: scroll position, selecting and deleting</td></tr>
   <tr><td>static/style.css</td><td>How the pages look</td></tr>
   <tr><td>templates/</td><td>The pages themselves. base.html holds the menu; this page is help.html</td></tr>
-  <tr><td>fake_entries.py</td><td>The made-up entries in the test diary</td></tr>
-  <tr><td>example_journey.py</td><td>Makes the two made-up Journey zips</td></tr>
+  <tr><td>example_journey.py</td><td>Makes example-journey-big.zip</td></tr>
   <tr><td>import_journey.py</td><td>Copies entries and photos from a Journey zip</td></tr>
   <tr><td>test_app.py, test_import.py</td><td>Automatic checks. Run: <code>.venv\Scripts\python -m unittest</code></td></tr>
 </table>

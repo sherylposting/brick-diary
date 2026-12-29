@@ -1,6 +1,7 @@
 .venv/
 __pycache__/
-fake-data/
 *.db
 *.db-journal
 *.zip
+!example-journey-big.zip
+node_modules/

@@ -7,7 +7,6 @@
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body class="{% block page %}{% endblock %}">
-  {% if fake %}<p class="fake">Test diary with fake entries. Do not write anything real here.</p>{% endif %}
   {% if session.logged_in %}
   <nav>
     <a class="main-button" href="/new">+ New entry</a>
