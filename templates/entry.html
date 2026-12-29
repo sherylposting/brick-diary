@@ -5,12 +5,18 @@
 {% block content %}
 <p class="row">
   <b>{{ when.strftime("%A") }} {{ when.day }} {{ when.strftime("%B %Y, %H:%M") }}</b>
-  <a href="/history/{{ entry.id }}">History</a>
+  {% if trash %}
+  In Trash
+  <button data-entry-action="restore" data-id="{{ entry.id }}">Restore</button>
+  <button data-entry-action="erase" data-id="{{ entry.id }}">Delete forever</button>
+  {% else %}
+  <a href="/history/{{ entry.id }}">History</a> <button id="delete">Delete</button>
+  {% endif %}
 </p>
 
 {# Reading. Every line of the text becomes exactly one p, h2, li or img: editor.js counts them. #}
-<article id="reader" tabindex="0" title="Click to edit" {{ "hidden" if editing }}>
-{% if entry.saved_title %}<h1>{{ entry.saved_title }}</h1>{% endif %}
+<article id="reader" {% if trash %}class="in-trash"{% else %}tabindex="0" title="Click to edit" {{ "hidden" if editing }}{% endif %}>
+{% if shown_title %}<h1>{{ shown_title }}</h1>{% endif %}
 {% for kind, content in blocks %}
   {% if kind == "photo" and content in photos %}<img src="{{ url_for('photo', name=content) }}" alt="{{ content }}" loading="lazy">
   {% elif kind == "photo" %}<p class="bad">Photo not found: {{ content }}</p>
@@ -20,10 +26,11 @@
 {% endfor %}
 </article>
 
+{% if not trash %}
 {# Writing. #}
 <section id="editor" {{ "hidden" if not editing }}>
   <p class="row">
-    <button id="save" class="main-button" title="Ctrl+S">Save</button> <button id="add-time">Add time</button>
+    <button id="save" class="main-button" title="Ctrl+S">Save</button>
     <span id="status" role="status"></span>
     <a id="login-again" href="/login" target="_blank" hidden>Log in again in a new tab</a>
   </p>
@@ -45,7 +52,8 @@
 
 <dialog id="leave" aria-labelledby="leave-title">
   <h2 id="leave-title">Save this entry?</h2>
-  <p>You have changes that are only a draft. Discarded text can still be found in History.</p>
+  <p>You have changes that are only a draft. Discarded text can still be found in
+    History, or in Trash if the entry is new.</p>
   <p class="row">
     <button id="leave-save" class="main-button">Save</button>
     <button id="leave-draft">Leave as draft</button>
@@ -54,4 +62,5 @@
   </p>
 </dialog>
 <script src="/static/editor.js"></script>
+{% endif %}
 {% endblock %}

@@ -127,11 +127,23 @@ async function stopEditing() {
   if (official !== EMPTY && await sendAll()) openPage();
 }
 
+// A new entry has no saved text to go back to, so the whole entry goes to Trash.
+async function trashNewEntry(link) {
+  try {
+    const reply = await fetch("/entries/delete", {
+      method: "POST", body: new URLSearchParams({ id: box.dataset.id }) });
+    if (!reply.ok) throw new Error("not moved");
+    openPage(link || "/");
+  } catch {
+    show("Could not discard. Your draft is still here.", true);
+  }
+}
+
 async function discard(link) {
   if (!await sendAll()) return; // the draft must be in History first
+  if (official === EMPTY) return trashNewEntry(link);
   setContent(official);
-  // A new entry that was never saved is now empty, so go back to the list.
-  if (await sendAll()) openPage(link || (official === EMPTY ? "/" : null));
+  if (await sendAll()) openPage(link);
 }
 
 function askBeforeLeaving(link = null) {
@@ -190,18 +202,6 @@ function startEditing(event) {
   box.setSelectionRange(before.length, before.length);
 }
 
-function addTime() {
-  if (box.readOnly) return;
-  const now = new Date();
-  const time = [now.getHours(), now.getMinutes()].map((n) => String(n).padStart(2, "0")).join(":");
-  const place = box.selectionEnd;
-  const before = box.value.slice(0, place);
-  const gap = before === "" || before.endsWith("\n") ? "" : "\n\n";
-  box.setRangeText(gap + time + "\n", place, place, "end");
-  box.focus();
-  box.dispatchEvent(new Event("input")); // start the autosave
-}
-
 reader.addEventListener("click", startEditing);
 reader.addEventListener("keydown", (event) => {
   if (event.key !== "Enter") return;
@@ -209,7 +209,10 @@ reader.addEventListener("keydown", (event) => {
   startEditing(event);
 });
 find("save").onclick = () => saveEntry();
-find("add-time").onclick = addTime;
+find("delete").onclick = async () => {
+  if (content() === EMPTY && official === EMPTY) return openPage("/"); // nothing to delete
+  if (await sendAll()) act("delete", [box.dataset.id]); // act() is in timeline.js
+};
 
 for (const field of [titleBox, box]) {
   field.addEventListener("input", () => {
@@ -227,10 +230,11 @@ titleBox.addEventListener("keydown", (event) => {
 document.addEventListener("visibilitychange", () => send());
 
 document.addEventListener("keydown", (event) => {
+  const popup = document.querySelector("dialog[open]");
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
     event.preventDefault(); // not the browser's own "save page"
-    if (!editor.hidden && !leaveDialog.open) saveEntry();
-  } else if (event.key === "Escape" && !editor.hidden && !leaveDialog.open) {
+    if (!editor.hidden && !popup) saveEntry();
+  } else if (event.key === "Escape" && !editor.hidden && !popup) {
     event.preventDefault();
     clickedOff();
   }
@@ -240,10 +244,11 @@ document.addEventListener("keydown", (event) => {
 // selecting text and letting go of the mouse outside the box would count too.
 let beganOutside = false;
 document.addEventListener("pointerdown", (event) => {
-  beganOutside = !editor.hidden && !event.target.closest("#editor, dialog, a, button");
+  beganOutside = !editor.hidden && !event.target.closest("#editor, #timeline, dialog, a, button");
 });
 document.addEventListener("click", (event) => {
   const link = event.target.closest("a[href]");
+  if (event.defaultPrevented) return; // the list is selecting entries
   if (link) {
     const staysHere = link.target || "stays" in link.dataset || event.ctrlKey || event.metaKey || event.shiftKey;
     if (editor.hidden || staysHere || !isDraft()) return;

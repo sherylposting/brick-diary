@@ -1,10 +1,12 @@
 """Copy entries from a Journey export (a zip of JSON files and photos) into the diary.
 
+The Import page uses run_import(). It can also be run without the app:
 Preview, changes nothing:   python import_journey.py journey.zip
 Really import:              python import_journey.py journey.zip --write
 Add --fake to use the test diary instead of the real one.
 
-Prints only counts, dates and file names, never what you wrote.
+Everything is read from inside the JSON files; their names do not matter.
+Reports contain only counts, dates and file names, never what you wrote.
 """
 import argparse
 import json
@@ -17,7 +19,7 @@ from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from zoneinfo import ZoneInfo
 
-from app import FAKE_DB, PHOTO_TYPES, REAL_DB
+from marks import PHOTO_TYPES
 from store import Store
 
 HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
@@ -121,6 +123,16 @@ def local_time(milliseconds, zone):
     return moment.astimezone(ZoneInfo(zone) if zone else None).replace(tzinfo=None)
 
 
+def read_json(data):
+    """Read one file. Journey sometimes leaves out a value, as in "address":, """
+    text = data.decode("utf-8-sig")
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        # Quotes inside your writing are stored as \", so only field names match.
+        return json.loads(re.sub(r'("\w+":)\s*(?=[,}])', r"\1null", text))
+
+
 def read_zip(z):
     """Return (entries, files, notes). entries maps Journey's id to one entry."""
     files, entries = {}, {}
@@ -132,11 +144,11 @@ def read_zip(z):
         if info.is_dir() or not info.filename.lower().endswith(".json"):
             continue
         try:
-            data = json.loads(z.read(info).decode("utf-8-sig"))
+            data = read_json(z.read(info))
             when = local_time(data["date_journal"], data.get("timezone"))
             text, kind = data["text"], data.get("type") or "no type"
             title, photos = data.get("title") or "", data.get("photos") or []
-            entry_id = data["id"]
+            entry_id = data.get("id") or PurePosixPath(info.filename).stem
             if not all(isinstance(x, str) for x in [text, title, entry_id, *photos]):
                 raise TypeError("unexpected kind of value")
             if not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", entry_id):
@@ -188,34 +200,29 @@ def copy_photo(z, info, folder):
     part.replace(target)
 
 
-def run(zip_path, db_path, write):
-    """Preview or import. Returns True if there was nothing to complain about."""
+def run_import(zip_path, store, folder, write):
+    """Preview or import, and return the report as a list of lines.
+
+    store is the diary, or None to preview without one. folder is for the photos.
+    """
     with zipfile.ZipFile(zip_path) as z:
         entries, files, notes = read_zip(z)
-        # A preview must not create the diary, so look only if it exists.
-        store = Store(str(db_path)) if write or Path(db_path).exists() else None
-        folder = Path(db_path).resolve().parent / "photos"
         todo = {i: e for i, e in entries.items() if not (store and store.versions(i))}
         wanted = {p for e in todo.values() for p in e["photos"] if p in files}
-
-        print(f"Diary: {db_path}")
-        dates = sorted(e["when"][:10] for e in entries.values())
-        if dates:
-            print(f"Found {len(dates)} entries on {len(set(dates))} days,"
-                  f" from {dates[0]} to {dates[-1]}")
-        for name, count in notes["count"].items():
-            print(f"  {count} {name}")
-        for tag, count in notes["lost"].items():
-            print(f"  {count} entries use <{tag}>, which is not kept")
         size = sum(files[name].file_size for name in wanted) / 1e6
-        print(f"To import: {len(todo)} entries and {len(wanted)} photos or files ({size:.1f} MB)")
-        print(f"Already imported: {len(entries) - len(todo)} entries")
-        print(f"Problems: {len(notes['problems'])}")
-        for problem in notes["problems"]:
-            print("  " + problem)
+        dates = sorted(e["when"][:10] for e in entries.values())
+
+        report = [f"Found {len(dates)} entries on {len(set(dates))} days"
+                  + (f", from {dates[0]} to {dates[-1]}" if dates else "")]
+        report += [f"  {count} {name}" for name, count in notes["count"].items()]
+        report += [f"  {count} entries use <{tag}>, which is not kept"
+                   for tag, count in notes["lost"].items()]
+        report.append(f"To import: {len(todo)} entries and {len(wanted)} photos or files ({size:.1f} MB)")
+        report.append(f"Already imported: {len(entries) - len(todo)} entries")
+        report.append(f"Problems: {len(notes['problems'])}")
+        report += ["  " + problem for problem in notes["problems"]]
         if not write:
-            print("PREVIEW ONLY. Nothing was changed. Add --write to import.")
-            return not notes["problems"]
+            return report + ["This is only a preview. Nothing has been imported yet."]
 
         folder.mkdir(exist_ok=True)
         failed = []
@@ -230,16 +237,23 @@ def run(zip_path, db_path, write):
                     raise ValueError("the diary does not hold the expected text")
             except (OSError, ValueError, zipfile.BadZipFile) as error:
                 failed.append(f"{e['when']}: {error}")
-        print(f"IMPORTED and checked: {len(todo) - len(failed)} entries. Failed: {len(failed)}")
-        for failure in failed:
-            print("  " + failure)
-        return not failed and not notes["problems"]
+        report.append(f"IMPORTED and checked: {len(todo) - len(failed)} entries. Failed: {len(failed)}")
+        return report + ["  " + failure for failure in failed]
 
 
-if __name__ == "__main__":
+def main():
+    from app import FAKE_DB, REAL_DB  # here, because app.py itself imports this file
     options = argparse.ArgumentParser(description="Import a Journey export into the diary.")
     options.add_argument("zip", help="the zip file from Journey")
     options.add_argument("--write", action="store_true", help="really import")
     options.add_argument("--fake", action="store_true", help="use the test diary")
     chosen = options.parse_args()
-    run(chosen.zip, FAKE_DB if chosen.fake else REAL_DB, chosen.write)
+    db_path = FAKE_DB if chosen.fake else REAL_DB
+    # A preview must not create the diary, so open it only if it exists.
+    store = Store(str(db_path)) if chosen.write or db_path.exists() else None
+    print("Diary:", db_path)
+    print("\n".join(run_import(chosen.zip, store, db_path.parent / "photos", chosen.write)))
+
+
+if __name__ == "__main__":
+    main()

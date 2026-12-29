@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Import from Journey</h1>
+{% if report %}
+<pre>{{ report }}</pre>
+{% if ready %}
+<form method="post" action="/import/run" class="row">
+  <button class="main-button">Import now</button> <a href="/import">Cancel</a>
+</form>
+<p>With many photos this can take a few minutes. Keep the page open until it finishes.</p>
+{% else %}<p><a href="/">See your entries</a> or <a href="/import">choose another zip</a></p>{% endif %}
+{% else %}
+<p>Choose the zip you exported from Journey. You get a preview first; nothing is added until you confirm.</p>
+<form method="post" action="/import" enctype="multipart/form-data" class="row">
+  <input type="file" name="zip" accept=".zip" aria-label="Journey zip" required>
+  <button class="main-button">Preview</button>
+</form>
+<p>Text, date and time, bold, bullets and photos are kept. Mood, weather, location and tags are not,
+  so keep the zip. Entries you imported before are skipped.</p>
+{% endif %}
+{% endblock %}

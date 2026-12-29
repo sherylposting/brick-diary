@@ -1,33 +1,17 @@
-"""Tests the Journey import with a made-up zip and a temporary diary."""
-import contextlib
+"""Tests the Journey import with the made-up example zip and a temporary diary."""
 import io
-import json
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
 
-from fake_entries import sunset_png
-from import_journey import html_to_marks, run
-from store import Store
+from werkzeug.security import generate_password_hash
 
+from app import create_app
+from example_journey import EXAMPLES, journey_json, make_big_zip, make_example_zip
+from import_journey import html_to_marks, read_json, run_import
 
-def entry(name, text, when, **more):
-    return json.dumps({"id": f"fake-journey-{name}", "text": text, "date_journal": when, "timezone": "America/New_York",
-                       "type": "html", "photos": [], "mood": 1, **more})
-
-
-def make_fake_zip(path):
-    with zipfile.ZipFile(path, "w") as z:
-        # 1602309821455 is 06:03 on 10 October 2020 in London time, 02:03 in New York.
-        z.writestr("b.json", entry("b", "<p>Later that day</p>", 1602380400000))
-        z.writestr("a.json", entry("a", '<p dir="auto">Fake daily</p>\n<p dir="auto"></p>\n<p>Some <strong>bold '
-                                   "</strong>text &amp; more</p><ul><li>one</li><li>two</li></ul>",
-                                   1602309821455, photos=["a-1.png"]))
-        # 23:30 on 1 March in New York is already 2 March in Bern.
-        z.writestr("c.json", entry("c", "<p>Near midnight</p>", 1614659400000, photos=["gone.png"]))
-        z.writestr("d.json", entry("d", "secret-words", 1614659400000)[:-1] + ',"address":,}')
-        z.writestr("a-1.png", sunset_png(200, 120))
+FIRST = EXAMPLES[0][0]
 
 
 class ImportTest(unittest.TestCase):
@@ -35,39 +19,82 @@ class ImportTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(folder.cleanup)
         self.folder = Path(folder.name)
-        self.zip, self.db = self.folder / "journey.zip", self.folder / "diary" / "test.db"
-        make_fake_zip(self.zip)
+        self.zip = self.folder / "journey.zip"
+        make_example_zip(self.zip)
+        self.app = create_app(self.folder / "diary" / "test.db", fake=True)
+        self.store, self.photos = self.app.extensions["store"], self.app.extensions["photos"]
 
     def run_import(self, write):
-        output = io.StringIO()
-        with contextlib.redirect_stdout(output):
-            run(self.zip, self.db, write)
-        return output.getvalue()
+        return "\n".join(run_import(self.zip, self.store, self.photos, write))
 
-    def test_preview_changes_nothing_and_shows_no_writing(self):
-        output = self.run_import(write=False)
-        self.assertFalse(self.db.parent.exists())
-        self.assertIn("Found 3 entries on 2 days, from 2020-10-10 to 2021-03-01", output)
-        self.assertIn("d.json: cannot read", output)
-        self.assertIn("gone.png is not in the zip", output)
-        for words in ("Fake daily", "midnight", "secret-words"):
-            self.assertNotIn(words, output)
+    def test_problems_are_listed_without_showing_writing(self):
+        with zipfile.ZipFile(self.zip, "a") as z:
+            z.writestr("broken.json", '{"text":"secret-words"')
+            z.writestr("no-photo.json", journey_json("fake-id-0004", 0, "secret-words", ["gone.png"]))
+        report = self.run_import(write=False)
+        self.assertIn("broken.json: cannot read", report)
+        self.assertIn("gone.png is not in the zip", report)
+        self.assertNotIn("secret-words", report)
 
     def test_import_twice(self):
-        self.run_import(write=True)
-        store = Store(str(self.db))
-        first = store.entry("fake-journey-a")
-        self.assertEqual(first["saved_text"],
-                         "Fake daily\n\nSome **bold** text & more\n- one\n- two\n[photo: a-1.png]")
-        # Two entries from the same day stay two entries.
-        self.assertEqual([e["written_at"] for e in store.entries()],
+        self.assertIn("IMPORTED and checked: 3 entries. Failed: 0", self.run_import(write=True))
+        first = self.store.entry(FIRST)
+        self.assertEqual(first["saved_text"].split("\n")[:3], [
+            "Example Daily #1", "", "Could not sleep, so I **reorganised** the bookshelf & made tea."])
+        self.assertEqual(first["saved_text"].count("[photo: "), 3)
+        # Two entries from the same day stay two entries, in New York time.
+        self.assertEqual([e["written_at"] for e in self.store.entries()],
                          ["2021-03-01T23:30:00", "2020-10-10T21:40:00", "2020-10-10T02:03:41"])
-        self.assertEqual((self.db.parent / "photos" / "a-1.png").read_bytes(), sunset_png(200, 120))
+        with zipfile.ZipFile(self.zip) as z:
+            pictures = [name for name in z.namelist() if name.endswith(".png")]
+            self.assertEqual(len(pictures), 4)
+            for name in pictures:
+                self.assertEqual((self.photos / name).read_bytes(), z.read(name))
         # An imported entry that was edited must survive a second import.
-        store.save("fake-journey-a", "", "edited", first["rev"], first["written_at"], final=True)
+        self.store.save(FIRST, "", "edited", first["rev"], first["written_at"], final=True)
         self.assertIn("Already imported: 3 entries", self.run_import(write=True))
-        self.assertEqual(store.entry("fake-journey-a")["text"], "edited")
-        self.assertEqual(len(store.entries()), 3)
+        self.assertEqual(self.store.entry(FIRST)["text"], "edited")
+        self.assertEqual(len(self.store.entries()), 3)
+
+    def test_missing_values_are_accepted_and_text_is_untouched(self):
+        data = read_json(rb'{"text":"a \"b\":, c \"d\":} :,","address":,"mood":}')
+        self.assertEqual(data, {"text": 'a "b":, c "d":} :,', "address": None, "mood": None})
+
+    def test_big_example(self):
+        make_big_zip(self.zip)
+        report = self.run_import(write=False)
+        self.assertIn("Found 150 entries", report)
+        self.assertIn("Problems: 0", report)
+
+    def test_file_names_do_not_matter(self):
+        renamed = self.folder / "renamed.zip"
+        with zipfile.ZipFile(self.zip) as old, zipfile.ZipFile(renamed, "w") as new:
+            for n, name in enumerate(old.namelist()):
+                new.writestr(f"folder/{n}.json" if name.endswith(".json") else name, old.read(name))
+        before = self.run_import(write=False)
+        self.zip = renamed
+        self.assertEqual(self.run_import(write=False), before)
+
+    def test_import_page(self):
+        self.store.set_setting("password", generate_password_hash("test password"))
+        client = self.app.test_client()
+        client.post("/login", data={"password": "test password"})
+        upload = self.photos.parent / "journey-upload.zip"
+
+        def send(content):
+            return client.post("/import", data={"zip": (io.BytesIO(content), "any name.zip")})
+
+        self.assertIn(b"not a complete zip", send(b"rubbish").data)
+        self.assertIn(b"To import: 3 entries and 4 photos", send(self.zip.read_bytes()).data)
+        self.assertEqual(self.store.entries(), [])
+        client.get("/import")  # Cancel
+        self.assertFalse(upload.exists())
+        send(self.zip.read_bytes())
+        self.assertIn(b"IMPORTED and checked: 3 entries", client.post("/import/run").data)
+        self.assertFalse(upload.exists())
+        self.assertIn(b"Example Daily #2", client.get("/").data)
+        with client.get(f"/photo/{FIRST}-3fe0000000000000.png") as reply:
+            self.assertEqual(reply.status_code, 200)
 
     def test_html(self):
         for html, text in {

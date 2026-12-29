@@ -17,14 +17,12 @@ from flask import (Flask, abort, jsonify, redirect, render_template, request,
                    send_file, send_from_directory, session, url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from marks import split_entry, summary
+from import_journey import run_import
+from marks import PHOTO_TYPES, attached_names, split_entry, summary
 from store import Store
 
 REAL_DB = Path.home() / "DiaryData" / "diary.db"  # outside the project and Git
 FAKE_DB = Path(__file__).parent / "fake-data" / "fake.db"
-# Not SVG: an SVG picture can contain scripts.
-PHOTO_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
-               ".gif": "image/gif", ".webp": "image/webp"}
 MAX_TRIES, TRY_WINDOW = 5, 300  # 5 wrong passwords per 300 seconds
 
 
@@ -55,6 +53,8 @@ def create_app(db_path, fake=False):
     store = Store(str(db_path))
     photos = Path(db_path).resolve().parent / "photos"  # next to the database
     photos.mkdir(exist_ok=True)
+    upload = photos.parent / "journey-upload.zip"  # only exists between preview and import
+    upload.unlink(missing_ok=True)
     if not store.get_setting("secret_key"):
         store.set_setting("secret_key", secrets.token_hex(32))
     app.config.update(
@@ -131,10 +131,31 @@ def create_app(db_path, fake=False):
         found = [e for e in store.entries() if e["written_at"].startswith(day)]
         return render_template("home.html", items=for_list(found), day=d)
 
-    @app.get("/deleted")
-    def deleted():
-        return render_template("home.html", items=for_list(store.entries(deleted=True)),
-                               deleted=True)
+    @app.get("/trash")
+    def trash():
+        return render_template("home.html", items=for_list(store.entries(trash=True)), trash=True)
+
+    @app.post("/entries/<action>")
+    def many_entries(action):
+        """Delete, restore or erase every entry whose id was sent."""
+        ids = request.form.getlist("id")
+        if action == "delete":
+            store.set_trash(ids, True)
+        elif action == "restore":
+            store.set_trash(ids, False)
+            if len(ids) == 1:
+                return redirect(url_for("entry_page", entry_id=ids[0]))
+        elif action == "erase":
+            erased, remaining = store.erase(ids)
+            # Keep every photo that another entry, or its History, still mentions.
+            unused = attached_names(erased) - attached_names(remaining)
+            for file in list(photos.iterdir()):
+                if file.name in unused:
+                    file.unlink()
+            return redirect(url_for("trash"))
+        else:
+            abort(404)
+        return redirect(url_for("home"))
 
     @app.get("/new")
     def new():
@@ -152,9 +173,12 @@ def create_app(db_path, fake=False):
             day = parse_day(request.args["day"]) if "day" in request.args else date.today()
             when = datetime.combine(day, datetime.now().time().replace(microsecond=0))
         official = entry["saved_title"], entry["saved_text"]
+        # Reading shows the last real Save. Trash has no editor, so it shows any draft.
+        title, text = (entry["title"], entry["text"]) if entry["trashed"] else official
         return render_template(
-            "entry.html", entry=entry, when=when, items=for_list(store.entries()),
-            blocks=split_entry(entry["saved_text"]), photos={file.name for file in photos.iterdir()},
+            "entry.html", entry=entry, when=when, trash=entry["trashed"], shown_title=title,
+            items=for_list(store.entries(trash=entry["trashed"])),
+            blocks=split_entry(text), photos={file.name for file in photos.iterdir()},
             # An unfinished draft or an empty entry opens ready for writing.
             editing=(entry["title"], entry["text"]) != official or not any(official))
 
@@ -219,8 +243,31 @@ def create_app(db_path, fake=False):
                 # Restoring is a normal save, so what it replaces is kept too.
                 store.save(entry_id, v["title"], v["text"], store.entry(entry_id)["rev"],
                            v["written_at"], final=True)
+                store.set_trash([entry_id], False)
                 return redirect(url_for("entry_page", entry_id=entry_id))
         abort(404)
+
+    @app.route("/import", methods=["GET", "POST"])
+    def import_page():
+        """Keep the chosen zip next to the diary and show what importing it would do."""
+        upload.unlink(missing_ok=True)
+        if request.method == "GET":
+            return render_template("import.html")
+        request.files["zip"].save(upload)
+        try:
+            report = run_import(upload, store, photos, write=False)
+        except zipfile.BadZipFile:
+            upload.unlink()
+            return render_template("import.html", report="This is not a complete zip file."), 400
+        return render_template("import.html", report="\n".join(report), ready=True)
+
+    @app.post("/import/run")
+    def import_run():
+        if not upload.exists():
+            return redirect(url_for("import_page"))
+        report = run_import(upload, store, photos, write=True)
+        upload.unlink()
+        return render_template("import.html", report="\n".join(report))
 
     @app.get("/help")
     def help_page():

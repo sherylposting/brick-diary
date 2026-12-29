@@ -11,7 +11,10 @@ input, button, textarea { font: inherit; padding: .4rem .7rem; }
 textarea { width: 100%; height: 65vh; padding: .8rem; line-height: 1.6; }
 textarea, pre, #conflict { border: 1px solid var(--line); border-radius: 6px; }
 pre { font: inherit; padding: .8rem; white-space: pre-wrap; overflow-wrap: anywhere; }
-#reader { min-height: 40vh; cursor: text; }
+#reader { min-height: 40vh; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: 6px; cursor: text; }
+#reader:hover, #reader:focus-visible { border-color: var(--accent); outline: none; }
+#reader.in-trash { cursor: auto; border-style: dashed; border-color: var(--line); }
+#reader h1 { margin-top: 0; }
 article p { margin: 0; min-height: 1.5em; white-space: pre-wrap; overflow-wrap: anywhere; }
 article h2 { margin: 1rem 0 .3rem; }
 article ul { margin: 0; }
@@ -39,6 +42,9 @@ dialog[open], dialog[open]::backdrop { animation: fade-in .3s ease-out; }
   #timeline { position: relative; height: calc(100vh - 9rem); overflow-y: auto; }
 }
 @media (max-width: 50rem) { .panes:not(.home) #timeline { display: none; } }
+.list-bar { position: sticky; top: 0; padding: .5rem 0; background: Canvas; }
+.item input { flex: none; width: 1.2rem; }
+.danger { background: light-dark(#b00020, #ff9a9a); color: light-dark(white, #111); border: 0; border-radius: 6px; }
 table { width: 100%; table-layout: fixed; text-align: center; }
 .help { table-layout: auto; text-align: left; }
 .help td { padding: .3rem .7rem .3rem 0; vertical-align: top; overflow-wrap: anywhere; }

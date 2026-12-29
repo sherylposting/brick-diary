@@ -25,7 +25,7 @@
 <ul>
   <li>Bold: <code>**important**</code></li>
   <li>Bullets: start each line with a dash and a space, like <code>- milk</code></li>
-  <li>Time: <b>Add time</b> puts the time where your cursor is. A time alone on a line becomes a heading.</li>
+  <li>Time: a time alone on a line, like <code>21:40</code>, becomes a small heading.</li>
   <li>Photo: <code>[photo: name.png]</code> alone on a line shows that file from the photos folder,
     <code>{{ photos }}</code>. It can show png, jpg, gif and webp files. Removing the line hides
     the photo but does not delete the file.</li>
@@ -37,8 +37,10 @@
   <li><b>Search</b> finds an exact word or phrase. Capital letters do not matter.</li>
   <li><b>History</b>, on each entry, lists its older versions. If you delete something by
     accident, click <b>Restore this version</b>. The text it replaces stays in History too.</li>
-  <li>To delete an entry, empty its title and text and press Save. It moves to
-    <a href="/deleted">Deleted entries</a>, where you can restore it.</li>
+  <li><b>Delete</b> on an entry moves it to <a href="/trash">Trash</a>. For several entries, click
+    <b>Select</b> above the list and tick them. Shift+click ticks everything in between.</li>
+  <li>In Trash you can still read an entry, and <b>Restore</b> it with its drafts and History.
+    <b>Delete forever</b> erases all of that, and photos no other entry uses. It cannot be undone.</li>
   <li><b>Export all</b> downloads a zip with one text file per entry, all photos and every old version.
     The zip has no password, so keep it somewhere private.</li>
 </ul>
@@ -72,10 +74,10 @@
 <p>Start the real diary again and it asks for a new password.</p>
 
 <h2>Importing from Journey</h2>
-<p>The first command only previews and changes nothing. The second one imports. Entries that are
-  already there are skipped, so it is safe to run twice. Add <code>--fake</code> to use the test diary.</p>
-<pre>.venv\Scripts\python import_journey.py "C:\path\to\journey.zip"
-.venv\Scripts\python import_journey.py "C:\path\to\journey.zip" --write</pre>
+<p>Export a zip from Journey, open <a href="/import">Import</a> and choose it. You see a preview first.
+  Entries that are already there are skipped, so it is safe to run twice.</p>
+<p>To practise, start the test diary and import <code>example-journey.zip</code> (3 entries)
+  or <code>example-journey-big.zip</code> (150 entries) from the <code>diary-app</code> folder.</p>
 
 <h2>The code files</h2>
 <table class="help">
@@ -83,11 +85,12 @@
   <tr><td>app.py</td><td>Starts the app, checks the login, and answers every page request</td></tr>
   <tr><td>store.py</td><td>Reads and writes the database: saving, versions and conflicts</td></tr>
   <tr><td>marks.py</td><td>Finds bold, bullets, times and photos for reading</td></tr>
-  <tr><td>static/editor.js</td><td>Drafts, Save, Add time, popups, retries and the "which text" question, in the browser</td></tr>
-  <tr><td>static/timeline.js</td><td>Remembers how far the entry list was scrolled</td></tr>
+  <tr><td>static/editor.js</td><td>Drafts, Save, popups, retries and the "which text" question, in the browser</td></tr>
+  <tr><td>static/timeline.js</td><td>The entry list: scroll position, selecting and deleting</td></tr>
   <tr><td>static/style.css</td><td>How the pages look</td></tr>
   <tr><td>templates/</td><td>The pages themselves. base.html holds the menu; this page is help.html</td></tr>
   <tr><td>fake_entries.py</td><td>The made-up entries in the test diary</td></tr>
+  <tr><td>example_journey.py</td><td>Makes the two made-up Journey zips</td></tr>
   <tr><td>import_journey.py</td><td>Copies entries and photos from a Journey zip</td></tr>
   <tr><td>test_app.py, test_import.py</td><td>Automatic checks. Run: <code>.venv\Scripts\python -m unittest</code></td></tr>
 </table>

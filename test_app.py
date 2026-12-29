@@ -54,7 +54,7 @@ class DiaryTest(unittest.TestCase):
         for rule in self.app.url_map.iter_rules():
             if rule.endpoint in ("login", "static"):
                 continue
-            url = rule.rule.replace("<day>", "2026-01-15").replace("<entry_id>", ID).replace("<month>", "2026-01")
+            url = rule.rule.replace("<day>", "2026-01-15").replace("<entry_id>", ID).replace("<action>", "delete").replace("<month>", "2026-01")
             reply = stranger.open(url, method="GET" if "GET" in rule.methods else "POST")
             self.assertIn(reply.status_code, (302, 401), url)
             self.assertNotIn(b"secret", reply.data)
@@ -127,13 +127,68 @@ class DiaryTest(unittest.TestCase):
         self.assertEqual(self.save("same", 1, title="Three").status_code, 409)
         self.assertCountEqual([v["title"] for v in self.store.versions(ID)], ["One", "Two", "Three"])
 
-    def test_emptied_entry_moves_to_deleted(self):
+    def test_emptied_entry_stays_in_list(self):
         self.save("precious", 0, final=True)
-        self.save("", 1)  # only a draft, so it is not deleted yet
-        self.assertIn(b"precious", self.client.get("/").data)
-        self.save("", 2, final=True)
+        self.save("", 1, final=True)
+        self.assertIn(b"Untitled", self.client.get("/").data)
+        self.assertEqual(self.store.entries(trash=True), [])
+
+    def test_entry_in_trash_can_be_read_but_not_edited(self):
+        self.save("precious", 0, final=True)
+        self.save("precious draft", 1)
+        self.client.post("/entries/delete", data={"id": ID})
         self.assertNotIn(b"precious", self.client.get("/").data)
-        self.assertIn(b"precious", self.client.get("/deleted").data)
+        page = self.client.get(f"/entry/{ID}").data
+        self.assertIn(b"<p>precious draft</p>", page)
+        self.assertNotIn(b"<textarea", page)
+        self.client.post("/entries/restore", data={"id": ID})
+        entry = self.store.entry(ID)
+        self.assertEqual((entry["saved_text"], entry["text"]), ("precious", "precious draft"))
+
+    def test_typing_in_open_tab_brings_entry_back_from_trash(self):
+        self.save("a", 0, final=True)
+        self.client.post("/entries/delete", data={"id": ID})
+        self.assertEqual(self.save("a, still typing", 1).status_code, 200)
+        self.assertFalse(self.store.entry(ID)["trashed"])
+
+    def test_erase_removes_text_and_unused_photos_only(self):
+        photos = self.app.extensions["photos"]
+        for name in ("mine.png", "shared.png", "unrelated.png"):
+            (photos / name).write_bytes(b"x")
+        self.save("zebra-secret\n[photo: mine.png]\n[photo: shared.png]", 0, final=True)
+        self.save("[photo: shared.png]", 0, final=True, entry_id="other-entry")
+        self.save("only in history now", 1, final=True, entry_id="other-entry")
+        self.client.post("/entries/erase", data={"id": ID})  # not in Trash, so refused
+        self.assertEqual(self.store.entry(ID)["rev"], 1)
+        self.client.post("/entries/delete", data={"id": ID})
+        self.client.post("/entries/erase", data={"id": [ID, "other-entry"]})
+        self.assertEqual(self.texts(), [])
+        self.assertEqual({f.name for f in photos.iterdir()}, {"shared.png", "unrelated.png"})
+        self.assertNotIn(b"zebra-secret", Path(self.store.path).read_bytes())
+        self.assertEqual(self.store.entry("other-entry")["text"], "only in history now")
+
+    def test_entries_deleted_the_old_way_move_to_trash(self):
+        self.save("old deleted text", 0, final=True)
+        self.save("", 1, final=True)
+        self.save("normal", 0, final=True, entry_id="normal-entry")
+        db = sqlite3.connect(self.store.path)
+        db.execute("ALTER TABLE entries DROP COLUMN trashed_at")
+        db.close()
+        for _ in range(2):
+            store = Store(self.store.path)
+            self.assertEqual([e["text"] for e in store.entries()], ["normal"])
+            self.assertEqual([e["text"] for e in store.entries(trash=True)], ["old deleted text"])
+
+    def test_delete_and_restore_several(self):
+        for n in range(3):
+            self.save(f"text {n}", 0, final=True, title=f"T{n}", entry_id=f"entry-num-{n}")
+        ids = {"id": ["entry-num-0", "entry-num-1", "unknown-id"]}
+        self.client.post("/entries/delete", data=ids)
+        self.assertEqual([e["title"] for e in self.store.entries()], ["T2"])
+        self.client.post("/entries/restore", data={"id": [*ids["id"], "entry-num-2"]})
+        self.assertEqual([(e["title"], e["text"]) for e in self.store.entries()],
+                         [("T0", "text 0"), ("T1", "text 1"), ("T2", "text 2")])
+        self.assertEqual(len(self.store.versions("entry-num-2")), 1)
 
     def test_older_databases_are_upgraded(self):
         for has_save_button in (False, True):
@@ -223,19 +278,19 @@ class DiaryTest(unittest.TestCase):
             browser.terminate()
             browser.wait()
         self.assertNotIn("error", bad.result, bad.result)
-        added_time = bad.result.pop("time")
-        self.assertRegex(added_time, r"^\n\n\d\d:\d\d\n$")
         self.assertEqual(bad.result, {"afterFailure": "first", "afterReconnect": "first second",
                                       "final": "first second mine\n\nfrom elsewhere",
                                       "popup": True, "popupClosed": True, "readAfterSave": True, "titleShown": True,
                                       "clickEdits": True, "readAfterClickOff": True,
-                                      "popupClickOff": True, "readAfterDiscard": True})
+                                      "popupClickOff": True, "readAfterDiscard": True,
+                                      "ticked": True, "deletePopup": True, "listEmpty": True,
+                                      "newDiscarded": True})
         self.assertEqual(bad.failures, [])
-        final = bad.result["final"] + added_time
+        final = bad.result["final"]
         self.assertEqual(self.store.entry(ID)["saved_text"], final)
-        self.assertEqual(self.store.entry(ID)["text"], final)
+        self.assertCountEqual([e["text"] for e in self.store.entries(trash=True)], [final, "brand new"])
         # The retries added no copies. "from elsewhere" grew into the joined version.
-        # The last two are the discarded draft and the saved text put back after it.
+        # Then the discarded draft and the saved text put back after it.
         self.assertCountEqual(self.texts(), ["first second", "first second mine",
                                              final, final + "oops", final])
 
@@ -263,7 +318,7 @@ class BadConnection:
             reply = Response("connection problem", status=503)
         else:
             reply = Response.from_app(self.app, environ, buffered=True)
-            if path.startswith("/entry/"):
+            if path == "/" or path.startswith("/entry/"):
                 reply.set_data(reply.get_data().replace(
                     b"</body>", b'<script src="/driver.js"></script></body>'))
         return reply(environ, start_response)
@@ -302,8 +357,6 @@ const steps = [async () => {
   find("use-both").click();
   await until(() => statusText.textContent === "Draft saved");
   result.final = box.value;
-  find("add-time").click();
-  result.time = box.value.slice(result.final.length);
   document.querySelector('a[href="/calendar/"]').click();
   result.popup = leaveDialog.open;
   find("leave-cancel").click();
@@ -328,6 +381,25 @@ const steps = [async () => {
   find("leave-discard").click();
 }, async () => {
   result.readAfterDiscard = reading() && !isDraft();
+  selectButton.click();
+  items[0].click();                // selects instead of opening
+  await until(() => !actionButtons[0].disabled);
+  result.ticked = checkbox(items[0]).checked && find("select-count").textContent === "1 selected";
+  actionButtons[0].click();
+  result.deletePopup = askDialog.open;
+  nextLoad();
+  idsForm.querySelector(".danger").click();
+}, async () => {                   // now on the entry list
+  result.listEmpty = items.length === 0;
+  nextLoad();
+  location.href = "/entry/another-new-entry";
+}, async () => {                   // discarding a new entry puts it in Trash
+  type("brand new");
+  clickOff();
+  nextLoad();
+  find("leave-discard").click();
+}, async () => {
+  result.newDiscarded = items.length === 0;
   await fetch("/result", { method: "POST", body: JSON.stringify(result) });
 }];
 const report = (error) => fetch("/result", { method: "POST",

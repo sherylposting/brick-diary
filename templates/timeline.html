@@ -1,10 +1,22 @@
 <aside id="timeline" aria-label="Entries">
+<div class="list-bar row">
+  <button id="select">Select</button>
+  <span id="select-tools" class="row" hidden>
+    <button id="select-all">All</button>
+    {% for action, label in ([("restore", "Restore"), ("erase", "Delete forever")] if trash else [("delete", "Delete")]) %}
+    <button class="select-action" data-action="{{ action }}" disabled>{{ label }}</button>
+    {% endfor %}
+    <span id="select-count" role="status"></span>
+  </span>
+  {% if not trash %}<a href="/trash">Trash</a>{% endif %}
+</div>
 {% set last = namespace(month="") %}
 {% for item in items %}
   {% if item.when.strftime("%B %Y") != last.month %}
   {% set last.month = item.when.strftime("%B %Y") %}<h2>{{ last.month }}</h2>
   {% endif %}
-  <a class="item {{ 'current' if entry and item.id == entry.id }}" href="/{{ 'history' if deleted else 'entry' }}/{{ item.id }}">
+  <a class="item {{ 'current' if entry and item.id == entry.id }}" data-id="{{ item.id }}" href="/entry/{{ item.id }}">
+    <input type="checkbox" tabindex="-1" aria-label="Select {{ item.heading }}" hidden>
     <span class="date"><b>{{ item.when.day }}</b>{{ item.when.strftime("%a") }}</span>
     <span class="words"><b>{{ item.heading }}</b>
       <small>{{ item.when.strftime("%H:%M") }}{% if item.is_draft %} · draft{% endif %}{% if item.photos %} · {{ item.photos }} photo{{ "s" if item.photos > 1 }}{% endif %}</small>
@@ -12,4 +24,11 @@
   </a>
 {% else %}<p>No entries here.</p>{% endfor %}
 </aside>
+<dialog id="ask" aria-labelledby="ask-title">
+  <h2 id="ask-title"></h2>
+  <p id="ask-text"></p>
+  <form id="ids-form" method="post" class="row">
+    <button class="danger" id="ask-yes"></button> <button type="button" id="ask-cancel">Cancel</button>
+  </form>
+</dialog>
 <script src="/static/timeline.js"></script>

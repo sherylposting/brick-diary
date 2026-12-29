@@ -8,13 +8,14 @@ from datetime import datetime, timedelta
 GROUP_FOR = timedelta(minutes=10)
 
 # entries: one row per diary entry. written_at is the date and time it shows.
+#   trashed_at is empty (NULL) unless the entry is in Trash.
 # versions: every stored title and text of an entry.
 #   rev goes up by 1 on every save, so a browser can say what it started from.
 #   is_conflict = 1 marks a text that was kept safe but is not the current one.
 #   is_saved = 1 marks a text you pressed Save on. Everything else is a draft.
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS entries (id TEXT PRIMARY KEY, written_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS entries (id TEXT PRIMARY KEY, written_at TEXT NOT NULL, trashed_at TEXT);
 CREATE TABLE IF NOT EXISTS versions (
     id INTEGER PRIMARY KEY,
     entry_id TEXT NOT NULL,
@@ -46,6 +47,8 @@ class Store:
                 self._upgrade(db, columns)
             else:
                 self._create_tables(db)
+            if "trashed_at" not in [row["name"] for row in db.execute("PRAGMA table_info(entries)")]:
+                self._add_trash(db)
 
     def _create_tables(self, db):
         for statement in SCHEMA.split(";"):
@@ -63,11 +66,24 @@ class Store:
         db.execute("ALTER TABLE versions RENAME TO old_versions")
         self._create_tables(db)
         # The page's day, with the time of day it was first saved.
-        db.execute("INSERT INTO entries SELECT 'day-' || day, day || substr(MIN(saved_at), 11)"
+        db.execute("INSERT INTO entries (id, written_at) SELECT 'day-' || day, day || substr(MIN(saved_at), 11)"
                    " FROM old_versions GROUP BY day")
         db.execute("INSERT INTO versions SELECT id, 'day-' || day, rev, '', text, started_at,"
                    " saved_at, is_conflict, is_saved FROM old_versions")
         db.execute("DROP TABLE old_versions")
+
+    def _add_trash(self, db):
+        """Deleting used to empty an entry. Move those to Trash with their text back."""
+        stamp = datetime.now().isoformat(timespec="seconds")
+        db.execute("ALTER TABLE entries ADD COLUMN trashed_at TEXT")
+        for row in db.execute("SELECT id FROM entries").fetchall():
+            newest, saved = self._newest(db, row["id"]), self._newest(db, row["id"], only_saved=True)
+            filled = db.execute("SELECT * FROM versions WHERE entry_id = ? AND is_conflict = 0"
+                                " AND title || text != '' ORDER BY id DESC LIMIT 1", (row["id"],)).fetchone()
+            empty = not any(v and v["title"] + v["text"] for v in (newest, saved))
+            if empty and filled:
+                self._insert(db, row["id"], newest["rev"] + 1, filled["title"], filled["text"], stamp, 0, 1)
+                db.execute("UPDATE entries SET trashed_at = ? WHERE id = ?", (stamp, row["id"]))
 
     @contextmanager
     def _db(self):
@@ -75,6 +91,7 @@ class Store:
         db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
         db.row_factory = sqlite3.Row
         try:
+            db.execute("PRAGMA secure_delete = ON")  # blank out erased text in the file
             db.execute("BEGIN IMMEDIATE")
             yield db
             db.execute("COMMIT")
@@ -99,11 +116,12 @@ class Store:
     def entry(self, entry_id):
         """What the entry page shows. An unknown id is a new, empty entry."""
         with self._db() as db:
-            row = db.execute("SELECT written_at FROM entries WHERE id = ?", (entry_id,)).fetchone()
+            row = db.execute("SELECT * FROM entries WHERE id = ?", (entry_id,)).fetchone()
             newest = self._newest(db, entry_id)
             saved = self._newest(db, entry_id, only_saved=True)
         return {"id": entry_id,
                 "written_at": row["written_at"] if row else None,
+                "trashed": bool(row and row["trashed_at"]),
                 "rev": newest["rev"] if newest else 0,
                 "title": newest["title"] if newest else "",
                 "text": newest["text"] if newest else "",
@@ -141,7 +159,10 @@ class Store:
                     self._insert(db, entry_id, rev, title, text, stamp, is_conflict=1, is_saved=0)
                 return False, rev, old_title, old_text
 
-            db.execute("INSERT OR IGNORE INTO entries VALUES (?, ?)", (entry_id, written_at))
+            db.execute("INSERT OR IGNORE INTO entries (id, written_at) VALUES (?, ?)",
+                       (entry_id, written_at))
+            # Still being written in another window, so it does not belong in Trash.
+            db.execute("UPDATE entries SET trashed_at = NULL WHERE id = ?", (entry_id,))
             # A text you pressed Save on is never changed, only followed by a new one.
             if (newest and not newest["is_saved"]
                     and now - datetime.fromisoformat(newest["started_at"]) < GROUP_FOR
@@ -158,33 +179,53 @@ class Store:
                    " is_conflict, is_saved) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                    (entry_id, rev, title, text, stamp, stamp, is_conflict, is_saved))
 
-    def entries(self, deleted=False):
-        """All entries, newest first. With deleted=True, only the emptied ones."""
+    def entries(self, trash=False):
+        """All entries, newest first: the normal ones, or the ones in Trash."""
         # Versions come oldest first, so later ones replace earlier ones below.
-        newest, saved, last_filled = {}, {}, {}
+        newest, saved = {}, {}
         with self._db() as db:
-            rows = db.execute("SELECT * FROM entries ORDER BY written_at DESC, id").fetchall()
+            rows = db.execute("SELECT * FROM entries WHERE (trashed_at IS NOT NULL) = ?"
+                              " ORDER BY written_at DESC, id", (trash,)).fetchall()
             for v in db.execute("SELECT * FROM versions WHERE is_conflict = 0 ORDER BY id"):
-                content = v["title"], v["text"]
-                newest[v["entry_id"]] = content
+                newest[v["entry_id"]] = v["title"], v["text"]
                 if v["is_saved"]:
-                    saved[v["entry_id"]] = content
-                if any(content):
-                    last_filled[v["entry_id"]] = content
+                    saved[v["entry_id"]] = v["title"], v["text"]
         result = []
         for row in rows:
             draft, official = newest[row["id"]], saved.get(row["id"], ("", ""))
-            if deleted != (not any(draft) and not any(official)):
-                continue
-            title, text = draft if any(draft) else last_filled[row["id"]]
+            title, text = draft if any(draft) else official
             result.append({"id": row["id"], "written_at": row["written_at"], "title": title,
                            "text": text, "is_draft": draft != official})
         return result
 
+    def set_trash(self, entry_ids, trash):
+        """Move entries to Trash or back. Their versions are not touched."""
+        stamp = datetime.now().isoformat(timespec="seconds") if trash else None
+        with self._db() as db:
+            for entry_id in entry_ids:
+                db.execute("UPDATE entries SET trashed_at = ? WHERE id = ?", (stamp, entry_id))
+
+    def erase(self, entry_ids):
+        """Erase entries for good, but only ones in Trash.
+
+        Returns (erased texts, all remaining texts), old versions included.
+        """
+        erased = []
+        with self._db() as db:
+            for entry_id in entry_ids:
+                if db.execute("SELECT 1 FROM entries WHERE id = ? AND trashed_at IS NOT NULL",
+                              (entry_id,)).fetchone():
+                    erased += [v["text"] for v in db.execute(
+                        "SELECT text FROM versions WHERE entry_id = ?", (entry_id,))]
+                    db.execute("DELETE FROM versions WHERE entry_id = ?", (entry_id,))
+                    db.execute("DELETE FROM entries WHERE id = ?", (entry_id,))
+            remaining = [v["text"] for v in db.execute("SELECT text FROM versions")]
+        return erased, remaining
+
     def versions(self, entry_id=None):
         """Every stored version, newest first, for one entry or for all."""
         with self._db() as db:
-            return db.execute("SELECT versions.*, written_at FROM versions"
+            return db.execute("SELECT versions.*, written_at, trashed_at FROM versions"
                               " JOIN entries ON entries.id = entry_id"
                               " WHERE ? IS NULL OR entry_id = ? ORDER BY written_at DESC,"
                               " versions.id DESC", (entry_id, entry_id)).fetchall()

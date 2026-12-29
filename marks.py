@@ -5,9 +5,14 @@ and everything the entry contains is still shown as plain text there.
 """
 import re
 
+# Not SVG: an SVG picture can contain scripts.
+PHOTO_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+               ".gif": "image/gif", ".webp": "image/webp"}
+
 BOLD = re.compile(r"\*\*(\S(?:.*?\S)?)\*\*")
 BULLET = re.compile(r"\s*- (.*)")
 PHOTO = re.compile(r"\s*\[photo: ([^\]/\\]+)\]\s*")
+ATTACHED = re.compile(r"\[(?:photo|file): ([^\]/\\]+)\]")  # anywhere in a text
 TIME = re.compile(r"\s*(\d\d:\d\d)\s*")
 
 
@@ -32,6 +37,11 @@ def split_entry(text):
         else:
             blocks.append(("line", split_bold(line)))
     return blocks
+
+
+def attached_names(texts):
+    """The names of all photos and files that these texts mention."""
+    return {name for text in texts for name in ATTACHED.findall(text)}
 
 
 def summary(title, text):

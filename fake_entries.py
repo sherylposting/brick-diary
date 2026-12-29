@@ -17,11 +17,11 @@ ENTRIES = [  # days ago, hour, title, text
 ]
 
 
-def sunset_png(width=480, height=270):
-    """Draw a small orange-to-purple picture, so no real photo is needed."""
+def sunset_png(width=480, height=270, top=(250, 170, 80)):
+    """Draw a small picture that fades from one color, so no real photo is needed."""
     rows = b""
     for y in range(height):
-        color = bytes([250 - y // 2, 170 - y // 2, 80 + y // 3])
+        color = bytes([max(0, top[0] - y // 2), max(0, top[1] - y // 2), min(255, top[2] + y // 3)])
         rows += b"\0" + color * width
 
     def chunk(name, data):
