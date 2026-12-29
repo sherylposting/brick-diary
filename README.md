@@ -2,6 +2,8 @@
 
 The concept is a minimal, open source, understandable diary which I can see the entirety of the code of. Inspired by the Journey app, with Obsidian / CodeMirror-style WYSIWYG markdown formatting. It will be hosted only on my laptop, no cloud services, occasional sync between phone and PC as webapp.
 
+<img width="480" height="308" alt="videkasdsdo" src="https://github.com/user-attachments/assets/e6e29da5-dfa8-40ac-8ea5-ed9aec2e292d" />
+
 ### TODOs
 
 - Add the phone functionality
