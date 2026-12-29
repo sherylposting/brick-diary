@@ -2,6 +2,8 @@
 
 The concept is a minimal, open source, understandable diary which I can see the entirety of the code of. Inspired by the Journey app, with Obsidian / CodeMirror-style WYSIWYG markdown formatting. It will be hosted only on my laptop, no cloud services, occasional sync between phone and PC as webapp.
 
+<img width="480" height="308" alt="videkasdsdo" src="https://github.com/user-attachments/assets/e6e29da5-dfa8-40ac-8ea5-ed9aec2e292d" />
+
 ### TODOs
 
 - Add the phone functionality
@@ -9,6 +11,8 @@ The concept is a minimal, open source, understandable diary which I can see the 
 - New "questionnaire" / "conversation" shippable vibe app concept which considers a few popular diary formats (other than Journey)
 - Backups... eh, lol
 - Sanity check / de-vibe everything at the end
+- The password 10 char thing is kind of annoying
+- Add a claude disclaimer at the bottom
 
 ## What it does
 
