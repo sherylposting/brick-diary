@@ -14,7 +14,7 @@ The concept is a minimal, open source, understandable diary which I can see the 
 
 - Separate entries with titles, in a scrolling list like the Journey app's, plus a calendar and search
 - Drafts save themselves while you type; Save or Ctrl+S makes an entry official
-- Markdown that is formatted as you type, and photos by button, paste or drag
+- Markdown that is formatted as you type, and photos and mp4 videos by button, paste or drag
 - History of older versions for every entry, and a Trash
 - Import from a Journey zip, and export of everything as text files, photos and JSON
 
@@ -85,7 +85,7 @@ CLAUDE.md           rules for the AI that helps write the code
  YOUR FILES  (brick-diary-data, in your home folder, not in this one)
 +--------------------------------------------------------------+
 |  diary.db      entries, versions, settings                   |
-|  photos/       the pictures, as normal files                 |
+|  photos/       pictures and videos, as normal files          |
 +--------------------------------------------------------------+
 ```
 

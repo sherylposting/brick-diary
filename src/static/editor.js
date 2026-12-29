@@ -120,7 +120,7 @@ function openPage(link) {
 }
 
 async function saveEntry(link = null) {
-  if (addingPhotos) return show("Wait until the photo is added, then save.", true);
+  if (addingPhotos) return show("Wait until the file is added, then save.", true);
   if (!isDraft()) return stopEditing();
   destination = link;
   lockTyping(true); // nothing can be typed between the draft and the Save
@@ -201,6 +201,7 @@ function focusText(place = box.value.length) {
 }
 
 function startEditing(event) {
+  if (event.target.closest("video")) return; // playing is not editing
   if (editing || String(getSelection())) return; // or you were selecting text to copy
   let place = box.value.length;
   if (event.target === box) place = box.selectionStart;
@@ -213,9 +214,9 @@ function startEditing(event) {
   else focusText(place);
 }
 
-// --- Photos: button, paste and drag --------------------------------------------
+// --- Photos and videos: button, paste and drag --------------------------------------------
 
-// Put the photo's line below the line the cursor is on.
+// Put the line for a photo or video below the line the cursor is on.
 function insertPhotoLine(name) {
   const text = box.value;
   const place = plain ? box.selectionEnd : view.state.selection.main.head;
@@ -223,7 +224,7 @@ function insertPhotoLine(name) {
   const nextBreak = text.indexOf("\n", place);
   const lineEnd = nextBreak < 0 ? text.length : nextBreak;
   const emptyLine = text.slice(lineStart, lineEnd).trim() === "";
-  const insert = (emptyLine ? "" : "\n") + `[photo: ${name}]\n`;
+  const insert = (emptyLine ? "" : "\n") + `[${name.endsWith(".mp4") ? "video" : "photo"}: ${name}]\n`;
   if (plain) {
     box.setRangeText(insert, lineEnd, lineEnd, "end");
     box.dispatchEvent(new Event("input")); // start the autosave
@@ -234,16 +235,16 @@ function insertPhotoLine(name) {
 }
 
 async function addPhotos(files) {
-  if (box.readOnly || addingPhotos) return show("Photo not added. Try again in a moment.", true);
+  if (box.readOnly || addingPhotos) return show("Not added. Try again in a moment.", true);
   addingPhotos = true;
   let problem = null;
   for (const file of files) {
-    show("Adding photo…");
+    show(`Adding ${file.name}…`);
     try {
       const form = new FormData();
       form.append("photo", file);
       const reply = await fetch("/api/photo", {
-        method: "POST", body: form, signal: AbortSignal.timeout(120000) });
+        method: "POST", body: form, signal: AbortSignal.timeout(600000) });
       find("login-again").hidden = reply.status !== 401;
       const answer = await reply.json();
       if (!reply.ok) throw new Error(answer.error);

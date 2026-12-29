@@ -72,6 +72,17 @@ class ImportTest(unittest.TestCase):
         self.assertIn("Found 151 entries", report)
         self.assertIn("Problems: 0", report)
 
+    def test_videos_and_other_files(self):
+        names = ["clip.mp4", "voice.mp3"]
+        with zipfile.ZipFile(self.zip, "a") as z:
+            z.writestr("v.json", journey_json("video-entry", 0, "<p>x</p>", names))
+            for name in names:
+                z.writestr(name, b"made up")
+        report = self.run_import(write=True)
+        self.assertEqual(self.store.entry("video-entry")["text"], "x\n[video: clip.mp4]\n[file: voice.mp3]")
+        self.assertIn("1 attached files the diary cannot show", report)
+        self.assertTrue(all((self.photos / name).exists() for name in names))
+
     def test_file_names_do_not_matter(self):
         renamed = self.folder / "renamed.zip"
         with zipfile.ZipFile(self.zip) as old, zipfile.ZipFile(renamed, "w") as new:

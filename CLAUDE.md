@@ -32,7 +32,7 @@ When I'm vague about how something should behave, copy the Journey app.
 - `README.md` has diagrams of how it fits together. Keep it and the Help page up to date.
 
 ## Scope
-- Built: login, separate entries with optional titles, scrolling entry list, calendar, search, Markdown formatting while typing, photos (button, paste, drag), version history, Trash, selecting several entries, Journey import, export all, Help page.
+- Built: login, separate entries with optional titles, scrolling entry list, calendar, search, Markdown formatting while typing, photos and mp4 videos (button, paste, drag), version history, Trash, selecting several entries, Journey import, export all, Help page.
 - Not built yet: backups, phone access.
 - Out: offline phone use, tags, reminders, mood, weather, location.
 

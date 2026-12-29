@@ -2,6 +2,7 @@
 import io
 import json
 import re
+import shutil
 import sqlite3
 import subprocess
 import tempfile
@@ -225,7 +226,9 @@ class DiaryTest(unittest.TestCase):
 
     def test_list_shows_no_marks(self):
         self.assertEqual(summary("", "## Big **day**\n02:03\n- a *b* ~~c~~ \\*d\\* 2 * 3\n[photo: p.png]"),
-                         {"heading": "Big day", "snippet": "a b c *d* 2 * 3", "photos": 1})
+                         {"heading": "Big day", "snippet": "a b c *d* 2 * 3", "photos": 1, "videos": 0})
+        self.assertEqual(summary("t", "[video: a.mp4]\n[file: b.MP4]\n[file: c.pdf]"),
+                         {"heading": "t", "snippet": "", "photos": 0, "videos": 2})
 
     def test_photos_need_login_and_stay_in_their_folder(self):
         for name in ("a b.png", "bad.svg"):
@@ -235,6 +238,23 @@ class DiaryTest(unittest.TestCase):
         self.assertEqual(self.app.test_client().get("/photo/a b.png").status_code, 302)
         for name in ("bad.svg", "gone.png", "..%5Ctest.db", "..%5Cx.png", "C:x.png"):
             self.assertEqual(self.client.get("/photo/" + name).status_code, 404, name)
+
+    def test_videos(self):
+        content = b"\0\0\0\x18ftypisom" + bytes(range(100))
+        name = self.client.post("/api/photo", data={"photo": (io.BytesIO(content), "a.mp4")}).json["name"]
+        self.assertTrue(name.endswith(".mp4"))
+        # Skipping around in a video asks for a piece of the file.
+        with self.client.get("/photo/" + name, headers={"Range": "bytes=12-15"}) as reply:
+            self.assertEqual((reply.status_code, reply.data, reply.mimetype), (206, bytes(range(4)), "video/mp4"))
+        self.assertEqual(self.app.test_client().get("/photo/" + name).status_code, 302)
+        for word in ("video", "file"):  # "file" is what older imports wrote
+            self.save(f"[{word}: {name}]", 0, final=True, entry_id="entry-" + word)
+        self.store.set_trash(["entry-video", "entry-file"], True)
+        path = self.app.extensions["photos"] / name
+        self.client.post("/entries/erase", data={"id": "entry-video"})
+        self.assertTrue(path.exists())
+        self.client.post("/entries/erase", data={"id": "entry-file"})
+        self.assertFalse(path.exists())
 
     def test_adding_photos(self):
         def send(content, name):
@@ -321,6 +341,17 @@ class DiaryTest(unittest.TestCase):
         self.assertEqual(result["shown"], 3)
         self.assertIn("notes.txt was not added: Only png", result["message"])
         self.assertEqual(len(list(self.app.extensions["photos"].iterdir())), 3)
+
+    @unittest.skipUnless(BROWSER and shutil.which("ffmpeg"), "needs a browser, and ffmpeg to make a video")
+    def test_real_browser_video(self):
+        folder = self.app.extensions["photos"]
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=duration=3:size=160x90:rate=10",
+                        "-pix_fmt", "yuv420p", str(folder / "clip.mp4")], check=True)
+        self.save("words\n[file: clip.mp4]\n[video: gone.mp4]", 0, final=True)
+        result = self.drive_browser(VIDEO_DRIVER).result
+        self.assertNotIn("error", result, result)
+        self.assertEqual(result, {"width": 160, "skipped": 2, "stillReading": True, "sameWhileTyping": True,
+                                  "missing": True, "added": True})
 
     @unittest.skipUnless(BROWSER, "needs Chrome or Edge")
     def test_real_browser(self):
@@ -494,6 +525,28 @@ const steps = [async () => {
   find("plain").click();
   result.plainShown = !box.hidden && richBox.hidden && box.value;
   find("plain").click();
+  await fetch("/result", { method: "POST", body: JSON.stringify(result) });
+}];
+"""
+
+VIDEO_DRIVER = """
+const steps = [async () => {
+  const video = document.querySelector("video");
+  await until(() => video.readyState >= 1 && document.querySelector("#rich .bad"));
+  result.width = video.videoWidth;
+  result.missing = document.querySelector("#rich .bad").textContent.includes("gone.mp4");
+  video.currentTime = 2;
+  await new Promise((done) => { video.onseeked = done; });
+  result.skipped = video.currentTime;
+  video.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  result.stillReading = reading();
+  clickLine(0);
+  document.execCommand("insertText", false, " more");
+  await until(() => box.value.startsWith("words more"));
+  result.sameWhileTyping = document.querySelector("video") === video && video.currentTime === 2;
+  const file = new File([await (await fetch(video.src)).blob()], "new.mp4");
+  await addPhotos([file]);
+  result.added = /^words more\\n\\[video: [\\w-]+\\.mp4\\]\\n/.test(box.value);
   await fetch("/result", { method: "POST", body: JSON.stringify(result) });
 }];
 """

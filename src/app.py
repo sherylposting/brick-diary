@@ -17,7 +17,7 @@ from flask import (Flask, abort, g, jsonify, redirect, render_template, request,
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from import_journey import run_import
-from marks import PHOTO_TYPES, attached_names, photo_ending, summary
+from marks import PHOTO_TYPES, VIDEO_TYPES, attached_names, photo_ending, summary
 from store import Store
 
 DIARY_DB = Path.home() / "brick-diary-data" / "diary.db"  # outside the project and Git
@@ -88,7 +88,7 @@ def create_app(db_path):
             # CodeMirror adds its own styles; only code that knows this one-time code may.
             f"default-src 'none'; script-src 'self'; style-src 'self' 'nonce-{g.get('nonce', '')}';"
             " connect-src 'self';"
-            " img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+            " img-src 'self'; media-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
         response.headers["Cache-Control"] = "no-store"  # leave no copies on disk
         response.headers["Referrer-Policy"] = "same-origin"
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -178,7 +178,7 @@ def create_app(db_path):
 
     @app.get("/photo/<name>")
     def photo(name):
-        kind = PHOTO_TYPES.get(Path(name).suffix.lower())
+        kind = (PHOTO_TYPES | VIDEO_TYPES).get(Path(name).suffix.lower())
         if not kind:
             abort(404)
         # send_from_directory refuses names that point outside the photos folder.
@@ -186,11 +186,11 @@ def create_app(db_path):
 
     @app.post("/api/photo")
     def add_photo():
-        """Store one photo under a new name and return that name."""
+        """Store one photo or video under a new name and return that name."""
         file = request.files["photo"]
         ending = photo_ending(file.stream.read(12))
         if not ending:
-            return jsonify(error="Only png, jpg, gif and webp pictures work."), 415
+            return jsonify(error="Only png, jpg, gif, webp and mp4 files work."), 415
         file.stream.seek(0)
         name = f"{date.today()}-{secrets.token_hex(6)}{ending}"
         part = photos / (name + ".part")  # renamed when complete, so no half photos

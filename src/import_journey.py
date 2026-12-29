@@ -18,7 +18,7 @@ from html.parser import HTMLParser
 from pathlib import Path, PurePosixPath
 from zoneinfo import ZoneInfo
 
-from marks import PHOTO_TYPES
+from marks import PHOTO_TYPES, VIDEO_TYPES
 from store import Store
 
 HEADINGS = {"h1", "h2", "h3", "h4", "h5", "h6"}
@@ -220,7 +220,8 @@ def read_zip(z):
             continue
         lines = [text] if text else []
         for name in photos:
-            word = "photo" if Path(name).suffix.lower() in PHOTO_TYPES else "file"
+            ending = Path(name).suffix.lower()
+            word = "photo" if ending in PHOTO_TYPES else "video" if ending in VIDEO_TYPES else "file"
             lines.append(f"[{word}: {name}]")
             if word == "file":
                 notes["count"]["attached files the diary cannot show (still copied)"] += 1

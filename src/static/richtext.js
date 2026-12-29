@@ -13,7 +13,7 @@ const INLINE = new RegExp([
   /(?<!\*)\*(?=[^\s*])(?<italic>.+?)(?<=[^\s\\*])\*(?!\*)/,
   /~~(?=\S)(?<strike>.+?)(?<=[^\s\\])~~/,
 ].map((part) => part.source).join("|"), "g");
-const PHOTO = /^\s*\[photo: ([^\]\/\\]+)\]\s*$/;
+const ATTACHMENT = /^\s*\[(photo|video|file): ([^\]\/\\]+)\]\s*$/;
 
 // Calls mark(from, to) for characters to hide and style(from, to, name) for text.
 function findInline(text, start, mark, style) {
@@ -65,6 +65,28 @@ class Photo extends CM.WidgetType {
   ignoreEvent() { return false; }
 }
 
+class Video extends CM.WidgetType {
+  constructor(name) { super(); this.name = name; }
+  eq(other) { return other.name === this.name; } // so typing elsewhere does not restart it
+  toDOM(view) {
+    const holder = document.createElement("span");
+    const video = document.createElement("video");
+    video.src = "/photo/" + encodeURIComponent(this.name);
+    video.className = "photo";
+    video.controls = true;
+    video.preload = "metadata"; // only the first picture and the length, until you press play
+    video.playsInline = true;
+    video.onloadedmetadata = () => view.requestMeasure();
+    video.onerror = () => {
+      holder.textContent = "Video not found, or this browser cannot play it: " + this.name;
+      holder.className = "bad";
+    };
+    holder.append(video);
+    return holder;
+  }
+  ignoreEvent() { return true; } // clicks are for the play button, not for the text
+}
+
 const isEditable = (state) => state.facet(CM.EditorView.editable);
 
 function drawLine(line, active, add) {
@@ -75,9 +97,10 @@ function drawLine(line, active, add) {
     : Decoration.replace(widget ? { widget } : {}), from, to);
   const style = (from, to, name) => add(Decoration.mark({ class: name }), from, to);
 
-  const photo = PHOTO.exec(line.text);
-  if (photo) {
-    const widget = new Photo(photo[1]);
+  const [, kind, name] = ATTACHMENT.exec(line.text) || [];
+  const isVideo = /\.mp4$/i.test(name); // also for "[file: x.mp4]" from older imports
+  if (isVideo || kind === "photo") {
+    const widget = isVideo ? new Video(name) : new Photo(name);
     if (active) add(Decoration.widget({ widget, side: 1 }), line.to);
     else add(Decoration.replace({ widget }), line.from, line.to);
     return;

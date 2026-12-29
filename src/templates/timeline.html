@@ -19,7 +19,7 @@
     <input type="checkbox" tabindex="-1" aria-label="Select {{ item.heading }}" hidden>
     <span class="date"><b>{{ item.when.day }}</b>{{ item.when.strftime("%a") }}</span>
     <span class="words"><b>{{ item.heading }}</b>
-      <small>{{ item.when.strftime("%H:%M") }}{% if item.is_draft %} · draft{% endif %}{% if item.photos %} · {{ item.photos }} photo{{ "s" if item.photos > 1 }}{% endif %}</small>
+      <small>{{ item.when.strftime("%H:%M") }}{% if item.is_draft %} · draft{% endif %}{% if item.videos %} · {{ item.videos }} video{{ "s" if item.videos > 1 }}{% endif %}{% if item.photos %} · {{ item.photos }} photo{{ "s" if item.photos > 1 }}{% endif %}</small>
       <span>{{ item.snippet }}</span></span>
   </a>
 {% else %}<p>No entries here.</p>{% endfor %}
