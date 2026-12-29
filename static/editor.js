@@ -1,101 +1,196 @@
-// Autosave for the day page.
-const box = document.getElementById("box");
-const statusText = document.getElementById("status");
-const conflictBox = document.getElementById("conflict");
-const loginLink = document.getElementById("login-again");
+// The entry page: reading, writing, draft autosave and the real Save.
+const find = (id) => document.getElementById(id);
+const box = find("box");
+const titleBox = find("title");
+const reader = find("reader");
+const editor = find("editor");
+const statusText = find("status");
+const conflictBox = find("conflict");
+const leaveDialog = find("leave");
 
-let rev = Number(box.dataset.rev); // the server revision our text is based on
-let savedText = box.value;         // the last text the server confirmed
-let pending = null;                // a save we sent but have no answer to yet
-let busy = false;                  // true while waiting for the server
-let failed = false;                // true after a failed save, until one works
-let conflict = null;               // the server's newer text, if there is one
+let rev = Number(box.dataset.rev);        // the server revision our text is based on
+// Title and text always travel together, packed into one string to compare.
+const pack = (title, text) => JSON.stringify({ title, text });
+const content = () => pack(titleBox.value, box.value);
+const EMPTY = pack("", "");
+let stored = content();                   // the last content the server confirmed
+let official = pack(titleBox.dataset.saved, find("saved-text").value); // the last real Save
+let pending = null;                       // a request without an answer yet
+let busy = false;                         // true while waiting for the server
+let failed = false;                       // true after a failure, until one works
+let conflict = null;                      // the server's newer text, if there is one
 let timer = null;
+let destination = null;                   // link to follow after saving, if any
+
+const unsaved = () => pending !== null || conflict !== null || content() !== stored;
+const isDraft = () => content() !== official;
+const pause = (milliseconds) => new Promise((done) => setTimeout(done, milliseconds));
+
+function setContent(packed) {
+  const { title, text } = JSON.parse(packed);
+  titleBox.value = title;
+  box.value = text;
+}
+
+function lockTyping(locked) {
+  titleBox.readOnly = box.readOnly = locked;
+}
 
 function show(message, bad = false) {
   statusText.textContent = message;
   statusText.className = bad ? "bad" : "";
 }
 
-function unsaved() {
-  return pending !== null || conflict !== null || box.value !== savedText;
+function showStored() {
+  if (isDraft()) show("Draft saved");
+  else show(official !== EMPTY ? "Saved" : "");
 }
 
-function saveIn(milliseconds) {
+function sendIn(milliseconds) {
   clearTimeout(timer);
-  timer = setTimeout(save, milliseconds);
+  timer = setTimeout(() => send(), milliseconds);
 }
 
-async function save() {
+// --- Talking to the server --------------------------------------------------
+
+// send() stores a draft. send(true) is the real Save.
+async function send(final = false) {
   clearTimeout(timer);
   if (busy || conflict) return;
-  if (!unsaved()) return show("Saved");
+  if (!final && !unsaved()) return showStored();
   busy = true;
   // A retry sends exactly what was sent before, even if you typed more since.
   // If the first try did arrive, the server recognises it and stores no copy.
-  if (pending === null) pending = { text: box.value, base: rev };
+  if (pending === null) pending = { content: content(), base: rev, final: final };
   try {
-    const reply = await fetch("/api/entry/" + box.dataset.day, {
+    const reply = await fetch("/api/entry/" + box.dataset.id, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(pending),
+      body: JSON.stringify({ ...JSON.parse(pending.content), base: pending.base,
+                             final: pending.final, written_at: box.dataset.written }),
       signal: AbortSignal.timeout(10000),
-      keepalive: pending.text.length < 20000, // finish even if the tab closes
+      keepalive: pending.content.length < 20000, // finish even if the tab closes
     });
-    loginLink.hidden = reply.status !== 401;
+    find("login-again").hidden = reply.status !== 401;
     if (!reply.ok && reply.status !== 409) throw new Error("not saved");
     const answer = await reply.json();
-    const sent = pending.text;
+    const sent = pending;
     pending = null;
     failed = false;
     if (reply.status === 409) {
-      box.readOnly = true;
-      if (box.value !== sent) saveIn(0); // first store what was typed meanwhile
+      lockTyping(true);
+      if (content() !== sent.content) sendIn(0); // first store what was typed meanwhile
       else askWhichToKeep(answer);
-    } else {
-      rev = answer.rev;
-      savedText = sent;
-      if (box.value === savedText) show("Saved");
-      else saveIn(1000);
+      return;
     }
+    rev = answer.rev;
+    stored = sent.content;
+    if (sent.final) official = sent.content;
+    if (content() !== stored) sendIn(1000);
+    else if (sent.final) openPage(destination);
+    else showStored();
   } catch {
     failed = true;
     show("Not saved. Retrying…", true);
-    saveIn(3000);
+    sendIn(3000);
   } finally {
     busy = false;
   }
 }
 
+// Send everything now. True means the server has all of it.
+async function sendAll() {
+  do {
+    while (busy) await pause(50);
+    await send();
+  } while (unsaved() && !failed && !conflict);
+  return !unsaved();
+}
+
+// --- Finishing: save, discard or leave --------------------------------------
+
+// Loading the page again shows the saved entry for reading.
+function openPage(link) {
+  if (link) location.href = link;
+  else location.reload();
+}
+
+async function saveEntry(link = null) {
+  if (!isDraft()) return stopEditing();
+  destination = link;
+  lockTyping(true); // nothing can be typed between the draft and the Save
+  if (await sendAll()) await send(true);
+  lockTyping(conflict !== null);
+}
+
+async function stopEditing() {
+  if (official !== EMPTY && await sendAll()) openPage();
+}
+
+async function discard(link) {
+  if (!await sendAll()) return; // the draft must be in History first
+  setContent(official);
+  // A new entry that was never saved is now empty, so go back to the list.
+  if (await sendAll()) openPage(link || (official === EMPTY ? "/" : null));
+}
+
+function askBeforeLeaving(link = null) {
+  const answer = (id, action) => {
+    find(id).onclick = () => { leaveDialog.close(); action(); };
+  };
+  answer("leave-save", () => saveEntry(link));
+  answer("leave-draft", async () => { if (await sendAll()) openPage(link); });
+  answer("leave-discard", () => discard(link));
+  answer("leave-cancel", () => box.focus());
+  find("leave-draft").hidden = link === null; // only makes sense when going elsewhere
+  leaveDialog.showModal();
+}
+
+function clickedOff() {
+  if (isDraft()) askBeforeLeaving();
+  else stopEditing();
+}
+
+// --- The same page changed in two windows -----------------------------------
+
 function askWhichToKeep(answer) {
   conflict = answer;
-  document.getElementById("other").textContent = answer.text || "(empty)";
+  find("other").textContent = (answer.title + "\n" + answer.text).trim() || "(empty)";
   conflictBox.hidden = false;
   show("Choose which text to keep", true);
 }
 
-function choose(text) {
+function choose(title, text) {
   rev = conflict.rev;
-  savedText = conflict.text;
+  stored = pack(conflict.title, conflict.text);
   conflict = null;
   conflictBox.hidden = true;
-  box.readOnly = false;
-  box.value = text;
-  if (unsaved()) save();
-  else show("Saved");
+  lockTyping(false);
+  setContent(pack(title, text));
+  send();
 }
 
-document.getElementById("use-mine").onclick = () => choose(box.value);
-document.getElementById("use-other").onclick = () => choose(conflict.text);
-document.getElementById("use-both").onclick = () => choose(box.value + "\n\n" + conflict.text);
+find("use-mine").onclick = () => choose(titleBox.value, box.value);
+find("use-other").onclick = () => choose(conflict.title, conflict.text);
+find("use-both").onclick = () => choose(
+  titleBox.value || conflict.title, box.value + "\n\n" + find("other").textContent);
 
-box.addEventListener("input", () => {
-  if (!failed) show("Typing…");
-  saveIn(1000);
-});
-// Put the time on its own line where the cursor is, or at the end at first.
-box.setSelectionRange(box.value.length, box.value.length);
-document.getElementById("add-time").onclick = () => {
+// --- Typing and clicking ----------------------------------------------------
+
+function startEditing(event) {
+  if (String(getSelection())) return; // you were selecting text to copy
+  // Put the cursor at the end of the line that was clicked.
+  const kinds = "p, h2, li, img";
+  const line = [...reader.querySelectorAll(kinds)].indexOf(event.target.closest(kinds));
+  const before = line < 0 ? box.value : box.value.split("\n").slice(0, line + 1).join("\n");
+  reader.hidden = true;
+  editor.hidden = false;
+  if (event.target.closest("h1")) return titleBox.focus();
+  box.focus();
+  box.setSelectionRange(before.length, before.length);
+}
+
+function addTime() {
   if (box.readOnly) return;
   const now = new Date();
   const time = [now.getHours(), now.getMinutes()].map((n) => String(n).padStart(2, "0")).join(":");
@@ -105,11 +200,66 @@ document.getElementById("add-time").onclick = () => {
   box.setRangeText(gap + time + "\n", place, place, "end");
   box.focus();
   box.dispatchEvent(new Event("input")); // start the autosave
-};
-// Do not wait the full second when you leave the text box or switch apps.
-box.addEventListener("blur", save);
-document.addEventListener("visibilitychange", save);
-// Ask before closing the page while something is not saved.
+}
+
+reader.addEventListener("click", startEditing);
+reader.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  startEditing(event);
+});
+find("save").onclick = () => saveEntry();
+find("add-time").onclick = addTime;
+
+for (const field of [titleBox, box]) {
+  field.addEventListener("input", () => {
+    if (!failed) show("Typing…");
+    sendIn(1000);
+  });
+  // Do not wait the full second when you leave the field or switch apps.
+  field.addEventListener("blur", () => send());
+}
+titleBox.addEventListener("keydown", (event) => {
+  if (event.key !== "Enter") return;
+  event.preventDefault();
+  box.focus();
+});
+document.addEventListener("visibilitychange", () => send());
+
+document.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+    event.preventDefault(); // not the browser's own "save page"
+    if (!editor.hidden && !leaveDialog.open) saveEntry();
+  } else if (event.key === "Escape" && !editor.hidden && !leaveDialog.open) {
+    event.preventDefault();
+    clickedOff();
+  }
+});
+
+// A click counts as "off" only if it also began outside the editor. Otherwise
+// selecting text and letting go of the mouse outside the box would count too.
+let beganOutside = false;
+document.addEventListener("pointerdown", (event) => {
+  beganOutside = !editor.hidden && !event.target.closest("#editor, dialog, a, button");
+});
+document.addEventListener("click", (event) => {
+  const link = event.target.closest("a[href]");
+  if (link) {
+    const staysHere = link.target || "stays" in link.dataset || event.ctrlKey || event.metaKey || event.shiftKey;
+    if (editor.hidden || staysHere || !isDraft()) return;
+    event.preventDefault();
+    askBeforeLeaving(link.href);
+  } else if (beganOutside && !event.target.closest("#editor, dialog")) {
+    clickedOff();
+  }
+});
+// Closing the tab: the browser asks, but only if the draft has not reached the PC.
 window.addEventListener("beforeunload", (event) => {
   if (unsaved()) event.preventDefault();
 });
+
+if (!editor.hidden) {
+  box.focus();
+  box.setSelectionRange(box.value.length, box.value.length);
+  if (isDraft()) show("Draft, not saved yet");
+}

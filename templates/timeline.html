@@ -1,0 +1,15 @@
+<aside id="timeline" aria-label="Entries">
+{% set last = namespace(month="") %}
+{% for item in items %}
+  {% if item.when.strftime("%B %Y") != last.month %}
+  {% set last.month = item.when.strftime("%B %Y") %}<h2>{{ last.month }}</h2>
+  {% endif %}
+  <a class="item {{ 'current' if entry and item.id == entry.id }}" href="/{{ 'history' if deleted else 'entry' }}/{{ item.id }}">
+    <span class="date"><b>{{ item.when.day }}</b>{{ item.when.strftime("%a") }}</span>
+    <span class="words"><b>{{ item.heading }}</b>
+      <small>{{ item.when.strftime("%H:%M") }}{% if item.is_draft %} · draft{% endif %}{% if item.photos %} · {{ item.photos }} photo{{ "s" if item.photos > 1 }}{% endif %}</small>
+      <span>{{ item.snippet }}</span></span>
+  </a>
+{% else %}<p>No entries here.</p>{% endfor %}
+</aside>
+<script src="/static/timeline.js"></script>

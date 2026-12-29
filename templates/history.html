@@ -1,13 +1,14 @@
 {% extends "base.html" %}
 {% block content %}
-<h1>History of {{ d }}</h1>
-<p><a href="/day/{{ d }}">← Back to the page</a></p>
+<h1>History</h1>
+<p><a href="/entry/{{ entry.id }}">← Back to the entry</a></p>
 {% for v in versions %}
-<h2>{{ v.saved_at.replace("T", " ") }}{% if v.is_conflict %} (from another window){% endif %}</h2>
-<pre>{{ v.text or "(empty)" }}</pre>
-{% if v.rev == rev and not v.is_conflict %}<p>This is the current page.</p>{% else %}
-<form method="post" action="/history/{{ d }}/restore">
+<h2>{{ v.saved_at.replace("T", " ") }}{% if v.is_conflict %} (from another window){% elif not v.is_saved %} (draft){% endif %}</h2>
+<pre>{% if v.title %}<b>{{ v.title }}</b>
+{% endif %}{{ v.text or "(no text)" }}</pre>
+{% if v.rev == entry.rev and not v.is_conflict %}<p>This is the newest version.</p>{% else %}
+<form method="post" action="/history/{{ entry.id }}/restore">
   <button name="id" value="{{ v.id }}">Restore this version</button>
 </form>{% endif %}
-{% else %}<p>Nothing saved for this day yet.</p>{% endfor %}
+{% else %}<p>Nothing saved yet.</p>{% endfor %}
 {% endblock %}

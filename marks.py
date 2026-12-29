@@ -32,3 +32,14 @@ def split_entry(text):
         else:
             blocks.append(("line", split_bold(line)))
     return blocks
+
+
+def summary(title, text):
+    """What the entry list shows: a heading, the start of the text, photo count."""
+    blocks = [line for line in text.split("\n")
+              if line.strip() and not PHOTO.fullmatch(line) and not TIME.fullmatch(line)]
+    lines = [BOLD.sub(r"\1", re.sub(r"^\s*- ", "", line)).strip() for line in blocks]
+    if not title and lines:
+        title = lines.pop(0)  # like Journey, the first line stands in for a title
+    return {"heading": title[:80] or "Untitled", "snippet": " ".join(lines)[:120],
+            "photos": sum(bool(PHOTO.fullmatch(line)) for line in text.split("\n"))}

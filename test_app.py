@@ -2,6 +2,7 @@
 import io
 import json
 import re
+import sqlite3
 import subprocess
 import tempfile
 import threading
@@ -15,9 +16,11 @@ from werkzeug.wrappers import Response
 
 from app import create_app
 from marks import split_entry
+from store import Store
 
 HERE = Path(__file__).parent
-DAY = "2026-01-15"
+ID = "entry-for-tests"
+WHEN = "2026-01-15T21:40:00"
 BROWSERS = [Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
             Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")]
 BROWSER = next((b for b in BROWSERS if b.exists()), None)
@@ -37,20 +40,21 @@ class DiaryTest(unittest.TestCase):
     def login(self, client, password="test password"):
         return client.post("/login", data={"password": password})
 
-    def save(self, text, base):
-        return self.client.post(f"/api/entry/{DAY}", json={"text": text, "base": base})
+    def save(self, text, base, final=False, title="", entry_id=ID):
+        return self.client.post(f"/api/entry/{entry_id}", json={
+            "title": title, "text": text, "base": base, "final": final, "written_at": WHEN})
 
     def texts(self):
-        return [v["text"] for v in self.store.versions(DAY)]
+        return [v["text"] for v in self.store.versions(ID)]
 
     def test_everything_needs_login(self):
         self.save("secret words", 0)
         stranger = self.app.test_client()
-        self.assertEqual(stranger.post(f"/api/entry/{DAY}", json={"text": "x", "base": 1}).status_code, 401)
+        self.assertEqual(stranger.post(f"/api/entry/{ID}", json={"title": "", "text": "x", "base": 1}).status_code, 401)
         for rule in self.app.url_map.iter_rules():
             if rule.endpoint in ("login", "static"):
                 continue
-            url = rule.rule.replace("<day>", DAY).replace("<month>", "2026-01")
+            url = rule.rule.replace("<day>", "2026-01-15").replace("<entry_id>", ID).replace("<month>", "2026-01")
             reply = stranger.open(url, method="GET" if "GET" in rule.methods else "POST")
             self.assertIn(reply.status_code, (302, 401), url)
             self.assertNotIn(b"secret", reply.data)
@@ -63,7 +67,7 @@ class DiaryTest(unittest.TestCase):
         self.assertEqual(self.login(stranger).status_code, 429)
 
     def test_posts_from_other_sites_are_refused(self):
-        reply = self.client.post(f"/api/entry/{DAY}", json={"text": "x", "base": 0},
+        reply = self.client.post(f"/api/entry/{ID}", json={"text": "x", "base": 0},
                                  headers={"Origin": "http://evil.example"})
         self.assertEqual(reply.status_code, 403)
 
@@ -76,6 +80,10 @@ class DiaryTest(unittest.TestCase):
         self.assertIn("start, window A", self.texts())
         self.assertIn("start, window B", self.texts())
 
+    def test_open_tab_after_restoring_older_backup(self):
+        self.assertEqual(self.save("not in the backup", 7).status_code, 200)
+        self.assertIn(b"not in the backup", self.client.get("/").data)
+
     def test_retry_after_lost_reply_makes_no_copy(self):
         self.save("hello", 0)
         self.assertEqual(self.save("hello", 0).status_code, 200)
@@ -84,19 +92,75 @@ class DiaryTest(unittest.TestCase):
     def test_cleared_entry_can_be_restored(self):
         self.save("precious", 0)
         self.save("", 1)
-        old = next(v for v in self.store.versions(DAY) if v["text"] == "precious")
-        self.client.post(f"/history/{DAY}/restore", data={"id": old["id"]})
-        self.assertEqual(self.store.current(DAY)[1], "precious")
+        old = next(v for v in self.store.versions(ID) if v["text"] == "precious")
+        self.client.post(f"/history/{ID}/restore", data={"id": old["id"]})
+        self.assertEqual(self.store.entry(ID)["text"], "precious")
 
     def test_grouping_never_drops_text(self):
         for base, text in enumerate(["one", "one two", "one two three", "one three"]):
             self.save(text, base)
         self.assertEqual(self.texts(), ["one three", "one two three"])
 
+    def test_save_and_draft_are_kept_apart(self):
+        self.save("saved", 0)
+        self.assertEqual(self.store.entry(ID)["saved_text"], "")
+        self.save("saved", 1, final=True)
+        self.save("saved and more", 1)  # only adds text, but must not change the saved one
+        page = self.store.entry(ID)
+        self.assertEqual((page["saved_text"], page["text"]), ("saved", "saved and more"))
+        self.assertEqual(self.texts(), ["saved and more", "saved"])
+
+    def test_same_day_entries_stay_separate(self):
+        for number in (1, 2):
+            page = self.client.get("/new?day=2026-01-15", follow_redirects=True)
+            self.assertIn(b"Thursday 15 January 2026", page.data)
+            self.save(f"text {number}", 0, final=True, title=f"Title {number}", entry_id=page.request.path[7:])
+        for url in ("/", "/day/2026-01-15"):
+            page = self.client.get(url).data
+            self.assertIn(b"Title 1", page)
+            self.assertIn(b"Title 2", page)
+        self.assertNotIn(b"Title 1", self.client.get("/day/2026-01-16").data)
+
+    def test_title_changes_are_versioned_and_conflict(self):
+        self.save("same", 0, title="One")
+        self.save("same", 1, title="Two")
+        self.assertEqual(self.save("same", 1, title="Three").status_code, 409)
+        self.assertCountEqual([v["title"] for v in self.store.versions(ID)], ["One", "Two", "Three"])
+
+    def test_emptied_entry_moves_to_deleted(self):
+        self.save("precious", 0, final=True)
+        self.save("", 1)  # only a draft, so it is not deleted yet
+        self.assertIn(b"precious", self.client.get("/").data)
+        self.save("", 2, final=True)
+        self.assertNotIn(b"precious", self.client.get("/").data)
+        self.assertIn(b"precious", self.client.get("/deleted").data)
+
+    def test_older_databases_are_upgraded(self):
+        for has_save_button in (False, True):
+            path = str(self.folder / f"old{has_save_button}.db")
+            db = sqlite3.connect(path)
+            db.execute("CREATE TABLE settings (name TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            db.execute("CREATE TABLE versions (id INTEGER PRIMARY KEY, day TEXT NOT NULL,"
+                       " rev INTEGER NOT NULL, text TEXT NOT NULL, started_at TEXT NOT NULL,"
+                       " saved_at TEXT NOT NULL, is_conflict INTEGER NOT NULL"
+                       + (", is_saved INTEGER NOT NULL DEFAULT 0)" if has_save_button else ")"))
+            db.execute("CREATE INDEX versions_by_day ON versions (day)")
+            for rev, text in ((1, "older"), (2, "newest")):
+                db.execute("INSERT INTO versions (day, rev, text, started_at, saved_at, is_conflict)"
+                           " VALUES ('2026-01-15', ?, ?, ?, ?, 0)", (rev, text, WHEN, WHEN))
+            db.commit()
+            db.close()
+            for _ in range(2):  # opening it again must change nothing
+                store = Store(path)
+                entry = store.entry("day-2026-01-15")
+                self.assertEqual((entry["text"], entry["written_at"], entry["rev"]), ("newest", WHEN, 2))
+                self.assertEqual(entry["saved_text"], "" if has_save_button else "newest")
+                self.assertEqual(len(store.versions()), 2)
+            self.assertTrue(Path(path.replace(".db", "-before-upgrade.db")).exists())
+
     def test_text_is_shown_as_text(self):
-        self.save("<script>alert(1)</script>", 0)
-        pages = [self.client.get(f"/day/{DAY}"), self.client.get(f"/history/{DAY}"),
-                 self.client.get(f"/read/{DAY}"),
+        self.save("<script>alert(1)</script>", 0, final=True)
+        pages = [self.client.get(f"/entry/{ID}"), self.client.get(f"/history/{ID}"),
                  self.client.post("/search", data={"words": "ALERT"})]
         for page in pages:
             self.assertIn(b"&lt;script&gt;alert(1)", page.data)
@@ -112,8 +176,8 @@ class DiaryTest(unittest.TestCase):
     def test_photos_need_login_and_stay_in_their_folder(self):
         for name in ("a b.png", "bad.svg"):
             (self.app.extensions["photos"] / name).write_bytes(b"fake picture")
-        self.save("[photo: a b.png]\n[photo: gone.png]", 0)
-        page = self.client.get(f"/read/{DAY}").data
+        self.save("[photo: a b.png]\n[photo: gone.png]", 0, final=True)
+        page = self.client.get(f"/entry/{ID}").data
         self.assertIn(b'src="/photo/a%20b.png"', page)
         self.assertIn(b"Photo not found: gone.png", page)
         with self.client.get("/photo/a b.png") as reply:
@@ -128,13 +192,12 @@ class DiaryTest(unittest.TestCase):
         self.save("other", 1)
         with self.client.get("/export") as reply:
             z = zipfile.ZipFile(io.BytesIO(reply.data))
-        self.assertEqual(z.read(f"entries/{DAY}.txt"), b"other")
+        self.assertEqual(z.read(f"entries/2026-01-15 2140 {ID}.txt"), b"other")
         self.assertEqual(z.read("photos/p.png"), b"fake picture")
         self.assertEqual(len(json.loads(z.read("all-versions.json"))), 2)
 
     def test_no_requests_to_other_sites(self):
-        for url in ("/login", f"/day/{DAY}", "/calendar/", "/search", "/help", f"/read/{DAY}",
-                    f"/history/{DAY}"):
+        for url in ("/login", "/", f"/entry/{ID}", "/calendar/", "/search", "/help", f"/history/{ID}"):
             policy = self.client.get(url).headers["Content-Security-Policy"]
             self.assertIn("default-src 'none'", policy)
             self.assertNotRegex(policy, r"http|\*")
@@ -143,8 +206,8 @@ class DiaryTest(unittest.TestCase):
             self.assertIsNone(found, file.name)
 
     @unittest.skipUnless(BROWSER, "needs Chrome or Edge")
-    def test_real_browser_failed_saves_and_conflict(self):
-        """Types in a hidden browser while the 'connection' fails in two ways."""
+    def test_real_browser(self):
+        """Failed saves, a conflict, Ctrl+S, click to edit, click off and the popup."""
         bad = BadConnection(self.app, self.client.get_cookie("diary_fake").value)
         server = make_server("127.0.0.1", 0, bad, threaded=True)
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -152,22 +215,29 @@ class DiaryTest(unittest.TestCase):
         browser = subprocess.Popen(
             [str(BROWSER), "--headless=new", f"--user-data-dir={self.folder / 'browser'}",
              "--no-first-run", "--disable-background-networking",
-             f"http://127.0.0.1:{server.server_port}/day/{DAY}"],
+             f"http://127.0.0.1:{server.server_port}/entry/{ID}"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
-            self.assertTrue(bad.finished.wait(60), "the browser never finished")
+            self.assertTrue(bad.finished.wait(40), "the browser never finished")
         finally:
             browser.terminate()
             browser.wait()
+        self.assertNotIn("error", bad.result, bad.result)
         added_time = bad.result.pop("time")
         self.assertRegex(added_time, r"^\n\n\d\d:\d\d\n$")
         self.assertEqual(bad.result, {"afterFailure": "first", "afterReconnect": "first second",
-                                      "final": "first second mine\n\nfrom elsewhere"})
+                                      "final": "first second mine\n\nfrom elsewhere",
+                                      "popup": True, "popupClosed": True, "readAfterSave": True, "titleShown": True,
+                                      "clickEdits": True, "readAfterClickOff": True,
+                                      "popupClickOff": True, "readAfterDiscard": True})
         self.assertEqual(bad.failures, [])
-        self.assertEqual(self.store.current(DAY)[1], bad.result["final"] + added_time)
+        final = bad.result["final"] + added_time
+        self.assertEqual(self.store.entry(ID)["saved_text"], final)
+        self.assertEqual(self.store.entry(ID)["text"], final)
         # The retries added no copies. "from elsewhere" grew into the joined version.
+        # The last two are the discarded draft and the saved text put back after it.
         self.assertCountEqual(self.texts(), ["first second", "first second mine",
-                                             "first second mine\n\nfrom elsewhere" + added_time])
+                                             final, final + "oops", final])
 
 
 class BadConnection:
@@ -193,38 +263,77 @@ class BadConnection:
             reply = Response("connection problem", status=503)
         else:
             reply = Response.from_app(self.app, environ, buffered=True)
-            if path.startswith("/day/"):
+            if path.startswith("/entry/"):
                 reply.set_data(reply.get_data().replace(
                     b"</body>", b'<script src="/driver.js"></script></body>'))
         return reply(environ, start_response)
 
 
 DRIVER = """
-const result = {};
+// Pressing Save reloads the page, so each load runs the next step.
+const result = JSON.parse(sessionStorage.getItem("result") || "{}");
+const step = Number(sessionStorage.getItem("step") || 0);
 const type = (text) => { box.value = text; box.dispatchEvent(new Event("input")); };
 const until = async (check) => { while (!check()) await new Promise(r => setTimeout(r, 50)); };
-(async () => {
+const nextLoad = () => {
+  sessionStorage.setItem("result", JSON.stringify(result));
+  sessionStorage.setItem("step", step + 1);
+};
+const reading = () => !reader.hidden && editor.hidden;
+const clickOff = () => {
+  document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+  document.body.click();
+};
+const steps = [async () => {
+  titleBox.value = "My title";
   type("first");
   await until(() => statusText.textContent.startsWith("Not saved"));
   result.afterFailure = box.value;
   await until(() => !busy);
-  await save();                    // this one is stored, but the reply is lost
+  await send();                    // this one is stored, but the reply is lost
   type("first second");            // keep typing before the retry
-  await until(() => statusText.textContent === "Saved");
+  await until(() => statusText.textContent === "Draft saved");
   result.afterReconnect = box.value;
-  await fetch("/api/entry/" + box.dataset.day, {   // another window saves
+  await fetch("/api/entry/" + box.dataset.id, {   // another window saves
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text: "from elsewhere", base: rev }) });
+    body: JSON.stringify({ title: "", text: "from elsewhere", base: rev, written_at: box.dataset.written }) });
   type("first second mine");
   await until(() => !conflictBox.hidden);
-  document.getElementById("use-both").click();
-  await until(() => statusText.textContent === "Saved");
+  find("use-both").click();
+  await until(() => statusText.textContent === "Draft saved");
   result.final = box.value;
-  document.getElementById("add-time").click();
+  find("add-time").click();
   result.time = box.value.slice(result.final.length);
-  await until(() => statusText.textContent === "Saved");
+  document.querySelector('a[href="/calendar/"]').click();
+  result.popup = leaveDialog.open;
+  find("leave-cancel").click();
+  result.popupClosed = !leaveDialog.open;
+  nextLoad();
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "s", ctrlKey: true }));
+}, async () => {
+  result.readAfterSave = reading();
+  result.titleShown = reader.querySelector("h1").textContent === "My title"
+    && timeline.querySelector(".current b + small, .current .words b").textContent === "My title";
+  reader.querySelector("p").click();
+  result.clickEdits = !reading() && box.selectionEnd === "first second mine".length;
+  nextLoad();
+  clickOff();
+}, async () => {
+  result.readAfterClickOff = reading();
+  reader.click();
+  type(box.value + "oops");
+  clickOff();
+  result.popupClickOff = leaveDialog.open;
+  nextLoad();
+  find("leave-discard").click();
+}, async () => {
+  result.readAfterDiscard = reading() && !isDraft();
   await fetch("/result", { method: "POST", body: JSON.stringify(result) });
-})();
+}];
+const report = (error) => fetch("/result", { method: "POST",
+  body: JSON.stringify({ ...result, step, error: String(error), status: statusText.textContent }) });
+setTimeout(() => report("this step took too long"), 15000);
+steps[step]().catch(report);
 """
 
 if __name__ == "__main__":

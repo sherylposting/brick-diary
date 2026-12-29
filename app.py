@@ -9,7 +9,7 @@ import tempfile
 import threading
 import time
 import zipfile
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -17,7 +17,7 @@ from flask import (Flask, abort, jsonify, redirect, render_template, request,
                    send_file, send_from_directory, session, url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from marks import split_entry
+from marks import split_entry, summary
 from store import Store
 
 REAL_DB = Path.home() / "DiaryData" / "diary.db"  # outside the project and Git
@@ -36,6 +36,18 @@ def parse_day(text):
         return date.fromisoformat(text)
     except ValueError:
         abort(404)
+
+
+def check_id(entry_id):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{8,64}", entry_id):
+        abort(404)
+
+
+def for_list(entries):
+    """Prepare entries for timeline.html."""
+    return [{"id": e["id"], "is_draft": e["is_draft"],
+             "when": datetime.fromisoformat(e["written_at"]), **summary(e["title"], e["text"])}
+            for e in entries]
 
 
 def create_app(db_path, fake=False):
@@ -100,7 +112,7 @@ def create_app(db_path, fake=False):
         tries.clear()
         session["logged_in"] = True
         session.permanent = True
-        return redirect(url_for("today"))
+        return redirect(url_for("home"))
 
     @app.post("/logout")
     def logout():
@@ -110,22 +122,41 @@ def create_app(db_path, fake=False):
     # --- Pages ---------------------------------------------------------------
 
     @app.get("/")
-    def today():
-        return redirect(url_for("day_page", day=date.today().isoformat()))
+    def home():
+        return render_template("home.html", items=for_list(store.entries()))
 
     @app.get("/day/<day>")
     def day_page(day):
         d = parse_day(day)
-        rev, text = store.current(day)
-        return render_template("day.html", d=d, rev=rev, text=text,
-                               before=d - timedelta(days=1), after=d + timedelta(days=1))
+        found = [e for e in store.entries() if e["written_at"].startswith(day)]
+        return render_template("home.html", items=for_list(found), day=d)
 
-    @app.get("/read/<day>")
-    def read_page(day):
-        d = parse_day(day)
-        return render_template("read.html", d=d, blocks=split_entry(store.current(day)[1]),
-                               photos={file.name for file in photos.iterdir()},
-                               before=d - timedelta(days=1), after=d + timedelta(days=1))
+    @app.get("/deleted")
+    def deleted():
+        return render_template("home.html", items=for_list(store.entries(deleted=True)),
+                               deleted=True)
+
+    @app.get("/new")
+    def new():
+        """Choose an id now, so that retrying the first save cannot make two entries."""
+        return redirect(url_for("entry_page", entry_id=secrets.token_hex(8),
+                                day=request.args.get("day")))
+
+    @app.get("/entry/<entry_id>")
+    def entry_page(entry_id):
+        check_id(entry_id)
+        entry = store.entry(entry_id)
+        if entry["written_at"]:
+            when = datetime.fromisoformat(entry["written_at"])
+        else:
+            day = parse_day(request.args["day"]) if "day" in request.args else date.today()
+            when = datetime.combine(day, datetime.now().time().replace(microsecond=0))
+        official = entry["saved_title"], entry["saved_text"]
+        return render_template(
+            "entry.html", entry=entry, when=when, items=for_list(store.entries()),
+            blocks=split_entry(entry["saved_text"]), photos={file.name for file in photos.iterdir()},
+            # An unfinished draft or an empty entry opens ready for writing.
+            editing=(entry["title"], entry["text"]) != official or not any(official))
 
     @app.get("/photo/<name>")
     def photo(name):
@@ -135,17 +166,21 @@ def create_app(db_path, fake=False):
         # send_from_directory refuses names that point outside the photos folder.
         return send_from_directory(photos, name, mimetype=kind)
 
-    @app.post("/api/entry/<day>")
-    def save_entry(day):
-        parse_day(day)
+    @app.post("/api/entry/<entry_id>")
+    def save_entry(entry_id):
+        check_id(entry_id)
         data = request.get_json()
-        if not isinstance(data, dict) or not isinstance(data.get("text"), str) \
-                or not isinstance(data.get("base"), int):
+        try:
+            title, text, base = data["title"], data["text"], data["base"]
+            written_at = datetime.fromisoformat(data["written_at"]).isoformat(timespec="seconds")
+        except (KeyError, TypeError, ValueError):
             abort(400)
-        saved, rev, text = store.save(day, data["text"], data["base"])
-        if saved:
-            return jsonify(rev=rev)
-        return jsonify(rev=rev, text=text), 409  # 409 means "conflict"
+        if not (isinstance(title, str) and isinstance(text, str) and isinstance(base, int)):
+            abort(400)
+        saved, rev, title, text = store.save(entry_id, title, text, base, written_at,
+                                             final=data.get("final") is True)
+        # 409 means "conflict": the entry was changed somewhere else.
+        return jsonify(rev=rev, title=title, text=text), 200 if saved else 409
 
     @app.get("/calendar/")
     @app.get("/calendar/<month>")
@@ -154,7 +189,7 @@ def create_app(db_path, fake=False):
         return render_template(
             "calendar.html", first=first, today=date.today(),
             weeks=calendar.Calendar().monthdatescalendar(first.year, first.month),
-            written={row["day"] for row in store.entries()},
+            written={e["written_at"][:10] for e in store.entries()},
             before=first - timedelta(days=1), after=first + timedelta(days=31))
 
     # Search uses POST so the words stay out of browser history and server logs.
@@ -162,27 +197,29 @@ def create_app(db_path, fake=False):
     def search():
         words = request.form.get("words", "").strip()
         results = []
-        for row in reversed(store.entries()) if words else []:
-            match = re.search(re.escape(words), row["text"], re.IGNORECASE)
+        for e in store.entries() if words else []:
+            everything = e["title"] + "\n" + e["text"]
+            match = re.search(re.escape(words), everything, re.IGNORECASE)
             if match:
                 start = max(0, match.start() - 60)
-                results.append((row["day"], row["text"][start:match.end() + 60]))
+                results.append((for_list([e])[0], everything[start:match.end() + 60]))
         return render_template("search.html", words=words, results=results)
 
-    @app.get("/history/<day>")
-    def history(day):
-        d = parse_day(day)
-        return render_template("history.html", d=d, rev=store.current(day)[0],
-                               versions=store.versions(day))
+    @app.get("/history/<entry_id>")
+    def history(entry_id):
+        check_id(entry_id)
+        return render_template("history.html", entry=store.entry(entry_id),
+                               versions=store.versions(entry_id))
 
-    @app.post("/history/<day>/restore")
-    def restore(day):
-        parse_day(day)
-        for version in store.versions(day):
-            if str(version["id"]) == request.form.get("id"):
+    @app.post("/history/<entry_id>/restore")
+    def restore(entry_id):
+        check_id(entry_id)
+        for v in store.versions(entry_id):
+            if str(v["id"]) == request.form.get("id"):
                 # Restoring is a normal save, so what it replaces is kept too.
-                store.save(day, version["text"], store.current(day)[0])
-                return redirect(url_for("day_page", day=day))
+                store.save(entry_id, v["title"], v["text"], store.entry(entry_id)["rev"],
+                           v["written_at"], final=True)
+                return redirect(url_for("entry_page", entry_id=entry_id))
         abort(404)
 
     @app.get("/help")
@@ -191,12 +228,13 @@ def create_app(db_path, fake=False):
 
     @app.get("/export")
     def export():
-        """A zip with one text file per day, the photos, and every old version."""
+        """A zip with one text file per entry, the photos, and every old version."""
         # A file, not memory, because photos can be large. It deletes itself when sent.
         output = tempfile.TemporaryFile(dir=photos.parent)
         with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as z:
-            for row in store.entries():
-                z.writestr(f"entries/{row['day']}.txt", row["text"])
+            for e in store.entries():
+                name = e["written_at"][:16].replace("T", " ").replace(":", "") + " " + e["id"]
+                z.writestr(f"entries/{name}.txt", (e["title"] + "\n\n" + e["text"]).lstrip("\n"))
             everything = [dict(row) for row in store.versions()]
             z.writestr("all-versions.json", json.dumps(everything, ensure_ascii=False, indent=1))
             for file in photos.iterdir():

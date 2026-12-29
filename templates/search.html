@@ -5,8 +5,8 @@
   <input type="search" name="words" value="{{ words }}" aria-label="Search for" autocomplete="off" autofocus required>
   <button>Search</button>
 </form>
-{% for day, part in results %}
-<h2><a href="/day/{{ day }}">{{ day }}</a></h2>
+{% for item, part in results %}
+<h2><a href="/entry/{{ item.id }}">{{ item.heading }}</a> · {{ item.when.strftime("%Y-%m-%d %H:%M") }}</h2>
 <pre>…{{ part }}…</pre>
 {% else %}
 {% if words %}<p>Nothing found.</p>{% endif %}

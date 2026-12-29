@@ -1,19 +1,20 @@
 """Made-up entries for trying the app. Used only by: python app.py --fake"""
 import struct
 import zlib
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 
 from werkzeug.security import generate_password_hash
 
-ENTRIES = {  # days ago: text
-    1: "Fake entry. Rained all day. Made soup and finished the library book.",
-    2: "Fake entry. Coffee with Alex at Café Zähringer.\n\nIdea: learn to bake bread.",
-    3: "08:15\nFake entry with **bold words**, bullets and a photo.\n\nTo buy:\n- bread\n"
-       "- **good** cheese\n- apples\n\n21:40\nWatched the sunset.\n[photo: fake-sunset.png]",
-    5: "Fake entry. This looks like code but must show as plain text: <b>bold?</b>",
-    12: "Fake entry. Long walk by the river. Saw a heron.",
-    33: "Fake entry. First snow! Built a very small snowman.",
-}
+ENTRIES = [  # days ago, hour, title, text
+    (1, 9, "Soup day", "Fake entry. Rained all day. Made soup and finished the library book."),
+    (1, 22, "", "Fake entry without a title, later on the same day."),
+    (2, 15, "Coffee with Alex", "Fake entry. Café Zähringer.\n\nIdea: learn to bake bread."),
+    (3, 21, "Sunset", "Fake entry with **bold words**, bullets and a photo.\n\nTo buy:\n- bread\n"
+     "- **good** cheese\n- apples\n\n[photo: fake-sunset.png]"),
+    (5, 12, "", "Fake entry. This looks like code but must show as plain text: <b>bold?</b>"),
+    (12, 17, "Heron!", "Fake entry. Long walk by the river."),
+    (33, 8, "First snow", "Fake entry. Built a very small snowman."),
+]
 
 
 def sunset_png(width=480, height=270):
@@ -35,9 +36,8 @@ def add_fake_entries(store, photos):
     picture = photos / "fake-sunset.png"
     if picture.exists():
         return  # already set up; keep whatever was typed while trying the app
-    for days_ago, text in ENTRIES.items():
-        day = (date.today() - timedelta(days=days_ago)).isoformat()
-        if not store.versions(day):
-            store.save(day, text, 0)
+    for number, (days_ago, hour, title, text) in enumerate(ENTRIES):
+        when = datetime.combine(date.today() - timedelta(days=days_ago), time(hour, 15))
+        store.save(f"fake-entry-{number}", title, text, 0, when.isoformat(), final=True)
     store.set_setting("password", generate_password_hash("fake"))
     picture.write_bytes(sunset_png())

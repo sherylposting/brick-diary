@@ -1,26 +1,32 @@
 """All database code. No other file touches SQLite."""
 import os
+import shutil
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 
 GROUP_FOR = timedelta(minutes=10)
 
-# Each row of "versions" is one saved version of one day's page.
-# rev goes up by 1 on every save, so a browser can say which text it started from.
-# is_conflict = 1 marks a text that was kept safe but is not the current page.
+# entries: one row per diary entry. written_at is the date and time it shows.
+# versions: every stored title and text of an entry.
+#   rev goes up by 1 on every save, so a browser can say what it started from.
+#   is_conflict = 1 marks a text that was kept safe but is not the current one.
+#   is_saved = 1 marks a text you pressed Save on. Everything else is a draft.
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS entries (id TEXT PRIMARY KEY, written_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS versions (
     id INTEGER PRIMARY KEY,
-    day TEXT NOT NULL,
+    entry_id TEXT NOT NULL,
     rev INTEGER NOT NULL,
+    title TEXT NOT NULL,
     text TEXT NOT NULL,
     started_at TEXT NOT NULL,
     saved_at TEXT NOT NULL,
-    is_conflict INTEGER NOT NULL
+    is_conflict INTEGER NOT NULL,
+    is_saved INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS versions_by_day ON versions (day);
+CREATE INDEX IF NOT EXISTS versions_by_entry ON versions (entry_id)
 """
 
 
@@ -34,9 +40,34 @@ class Store:
     def __init__(self, path):
         self.path = path
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        db = sqlite3.connect(path)
-        db.executescript(SCHEMA)
-        db.close()
+        with self._db() as db:
+            columns = [row["name"] for row in db.execute("PRAGMA table_info(versions)")]
+            if "day" in columns:
+                self._upgrade(db, columns)
+            else:
+                self._create_tables(db)
+
+    def _create_tables(self, db):
+        for statement in SCHEMA.split(";"):
+            db.execute(statement)
+
+    def _upgrade(self, db, columns):
+        """Older databases had one page per day. Turn each page into one entry."""
+        copy = os.path.splitext(self.path)[0] + "-before-upgrade.db"
+        if not os.path.exists(copy):
+            shutil.copy2(self.path, copy)
+        if "is_saved" not in columns:  # from before the Save button
+            db.execute("ALTER TABLE versions ADD COLUMN is_saved INTEGER NOT NULL DEFAULT 0")
+            db.execute("UPDATE versions SET is_saved = 1 WHERE id IN"
+                       " (SELECT MAX(id) FROM versions WHERE is_conflict = 0 GROUP BY day)")
+        db.execute("ALTER TABLE versions RENAME TO old_versions")
+        self._create_tables(db)
+        # The page's day, with the time of day it was first saved.
+        db.execute("INSERT INTO entries SELECT 'day-' || day, day || substr(MIN(saved_at), 11)"
+                   " FROM old_versions GROUP BY day")
+        db.execute("INSERT INTO versions SELECT id, 'day-' || day, rev, '', text, started_at,"
+                   " saved_at, is_conflict, is_saved FROM old_versions")
+        db.execute("DROP TABLE old_versions")
 
     @contextmanager
     def _db(self):
@@ -59,62 +90,101 @@ class Store:
         with self._db() as db:
             db.execute("INSERT OR REPLACE INTO settings VALUES (?, ?)", (name, value))
 
-    def _current(self, db, day):
-        """Return (row id, rev, text, started_at) of the current page."""
-        row = db.execute(
-            "SELECT id, rev, text, started_at FROM versions"
-            " WHERE day = ? AND is_conflict = 0 ORDER BY id DESC LIMIT 1", (day,)).fetchone()
-        return tuple(row) if row else (None, 0, "", None)
+    def _newest(self, db, entry_id, only_saved=False):
+        """The newest version of an entry, or None if there is none."""
+        return db.execute(
+            "SELECT * FROM versions WHERE entry_id = ? AND is_conflict = 0 AND is_saved >= ?"
+            " ORDER BY id DESC LIMIT 1", (entry_id, int(only_saved))).fetchone()
 
-    def current(self, day):
+    def entry(self, entry_id):
+        """What the entry page shows. An unknown id is a new, empty entry."""
         with self._db() as db:
-            _, rev, text, _ = self._current(db, day)
-            return rev, text
+            row = db.execute("SELECT written_at FROM entries WHERE id = ?", (entry_id,)).fetchone()
+            newest = self._newest(db, entry_id)
+            saved = self._newest(db, entry_id, only_saved=True)
+        return {"id": entry_id,
+                "written_at": row["written_at"] if row else None,
+                "rev": newest["rev"] if newest else 0,
+                "title": newest["title"] if newest else "",
+                "text": newest["text"] if newest else "",
+                "saved_title": saved["title"] if saved else "",
+                "saved_text": saved["text"] if saved else ""}
 
-    def save(self, day, text, base):
-        """Save text that was based on revision `base`.
+    def save(self, entry_id, title, text, base, written_at, final=False):
+        """Store a title and text that were based on revision `base`.
 
-        Returns (saved, rev, text) where rev and text describe the current page.
-        saved is False if the page had changed since `base`; both texts are kept.
+        written_at is only used the first time, when the entry is created.
+        final is True for the Save button and False for a draft autosave.
+        Returns (saved, rev, title, text) where the last three describe the
+        current state. saved is False if the entry had changed since `base`;
+        both texts are kept.
         """
         now = datetime.now()
         stamp = now.isoformat(timespec="seconds")
         with self._db() as db:
-            row_id, rev, old, started = self._current(db, day)
+            newest = self._newest(db, entry_id)
+            rev = newest["rev"] if newest else 0
+            old_title, old_text = (newest["title"], newest["text"]) if newest else ("", "")
 
             # Already stored, for example a retry after the first reply got lost.
-            if text == old:
-                return True, rev, old
+            if (title, text) == (old_title, old_text):
+                if final and newest and not newest["is_saved"]:
+                    db.execute("UPDATE versions SET is_saved = 1, saved_at = ? WHERE id = ?",
+                               (stamp, newest["id"]))
+                return True, rev, title, text
 
-            if base != rev:
-                kept = db.execute("SELECT 1 FROM versions WHERE day = ? AND text = ?",
-                                  (day, text)).fetchone()
+            # An entry missing here (say, after restoring a backup) is simply created.
+            if newest and base != rev:
+                kept = db.execute("SELECT 1 FROM versions WHERE entry_id = ? AND title = ?"
+                                  " AND text = ?", (entry_id, title, text)).fetchone()
                 if not kept:
-                    self._insert(db, day, rev, text, stamp, is_conflict=1)
-                return False, rev, old
+                    self._insert(db, entry_id, rev, title, text, stamp, is_conflict=1, is_saved=0)
+                return False, rev, old_title, old_text
 
-            recent = started and now - datetime.fromisoformat(started) < GROUP_FOR
-            if recent and only_adds(old, text):
-                db.execute("UPDATE versions SET rev = ?, text = ?, saved_at = ? WHERE id = ?",
-                           (rev + 1, text, stamp, row_id))
+            db.execute("INSERT OR IGNORE INTO entries VALUES (?, ?)", (entry_id, written_at))
+            # A text you pressed Save on is never changed, only followed by a new one.
+            if (newest and not newest["is_saved"]
+                    and now - datetime.fromisoformat(newest["started_at"]) < GROUP_FOR
+                    and only_adds(old_title, title) and only_adds(old_text, text)):
+                db.execute("UPDATE versions SET rev = ?, title = ?, text = ?, saved_at = ?,"
+                           " is_saved = ? WHERE id = ?",
+                           (rev + 1, title, text, stamp, int(final), newest["id"]))
             else:
-                self._insert(db, day, rev + 1, text, stamp, is_conflict=0)
-            return True, rev + 1, text
+                self._insert(db, entry_id, rev + 1, title, text, stamp, 0, int(final))
+            return True, rev + 1, title, text
 
-    def _insert(self, db, day, rev, text, stamp, is_conflict):
-        db.execute("INSERT INTO versions (day, rev, text, started_at, saved_at, is_conflict)"
-                   " VALUES (?, ?, ?, ?, ?, ?)", (day, rev, text, stamp, stamp, is_conflict))
+    def _insert(self, db, entry_id, rev, title, text, stamp, is_conflict, is_saved):
+        db.execute("INSERT INTO versions (entry_id, rev, title, text, started_at, saved_at,"
+                   " is_conflict, is_saved) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                   (entry_id, rev, title, text, stamp, stamp, is_conflict, is_saved))
 
-    def entries(self):
-        """Current text of every day that is not empty, oldest first."""
+    def entries(self, deleted=False):
+        """All entries, newest first. With deleted=True, only the emptied ones."""
+        # Versions come oldest first, so later ones replace earlier ones below.
+        newest, saved, last_filled = {}, {}, {}
         with self._db() as db:
-            return db.execute(
-                "SELECT day, text FROM versions WHERE text != '' AND id IN"
-                " (SELECT MAX(id) FROM versions WHERE is_conflict = 0 GROUP BY day)"
-                " ORDER BY day").fetchall()
+            rows = db.execute("SELECT * FROM entries ORDER BY written_at DESC, id").fetchall()
+            for v in db.execute("SELECT * FROM versions WHERE is_conflict = 0 ORDER BY id"):
+                content = v["title"], v["text"]
+                newest[v["entry_id"]] = content
+                if v["is_saved"]:
+                    saved[v["entry_id"]] = content
+                if any(content):
+                    last_filled[v["entry_id"]] = content
+        result = []
+        for row in rows:
+            draft, official = newest[row["id"]], saved.get(row["id"], ("", ""))
+            if deleted != (not any(draft) and not any(official)):
+                continue
+            title, text = draft if any(draft) else last_filled[row["id"]]
+            result.append({"id": row["id"], "written_at": row["written_at"], "title": title,
+                           "text": text, "is_draft": draft != official})
+        return result
 
-    def versions(self, day=None):
-        """Every stored version, newest first, for one day or for all days."""
+    def versions(self, entry_id=None):
+        """Every stored version, newest first, for one entry or for all."""
         with self._db() as db:
-            return db.execute("SELECT * FROM versions WHERE ? IS NULL OR day = ?"
-                              " ORDER BY day DESC, id DESC", (day, day)).fetchall()
+            return db.execute("SELECT versions.*, written_at FROM versions"
+                              " JOIN entries ON entries.id = entry_id"
+                              " WHERE ? IS NULL OR entry_id = ? ORDER BY written_at DESC,"
+                              " versions.id DESC", (entry_id, entry_id)).fetchall()

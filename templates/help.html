@@ -4,17 +4,24 @@
 
 <h2>Writing</h2>
 <ul>
-  <li><b>Today</b> opens today's page. There is one page per day.</li>
-  <li>There is no save button. Your text is saved about a second after you stop typing.</li>
-  <li><b>Saved</b> means the PC has confirmed it has your text.</li>
+  <li><b>+ New entry</b> starts a fresh entry with the current date and time. You can write several
+    a day. The title is optional: without one, the list shows your first line.</li>
+  <li><b>Entries</b> lists everything you wrote, newest first. Click one to read it.</li>
+  <li>While you type, a <b>draft</b> is stored about a second after you stop.</li>
+  <li>Press <b>Save</b> or Ctrl+S when you are done. The entry then switches to reading.</li>
+  <li>To edit, click the text. To stop, click beside it or press Esc. If you changed something,
+    you are asked whether to save or discard it.</li>
+  <li><b>Draft saved</b> and <b>Saved</b> mean the PC has confirmed it has your text.</li>
   <li><b>Not saved. Retrying…</b> means it has not. Keep the page open: your text stays on
     screen and is sent again every few seconds. Check that the app is still running on the PC.</li>
-  <li>If the same day was changed in another window, you are asked which text to use.
+  <li>If you leave a draft, it is waiting for you in the list, marked "draft". Calendar, Search
+    and Export all include drafts.</li>
+  <li>If the same entry was changed in another window, you are asked which text to use.
     You can also join both.</li>
 </ul>
 
 <h2>Bold, bullets, times and photos</h2>
-<p>Type these marks while writing, then click <b>Read</b> to see the result.</p>
+<p>Type these marks while writing, then press <b>Save</b> to see the result.</p>
 <ul>
   <li>Bold: <code>**important**</code></li>
   <li>Bullets: start each line with a dash and a space, like <code>- milk</code></li>
@@ -26,11 +33,13 @@
 
 <h2>Finding and undoing</h2>
 <ul>
-  <li><b>Calendar</b>: filled days have an entry. Click any day to open it.</li>
+  <li><b>Calendar</b>: click a day to see its entries, or to write one for that day.</li>
   <li><b>Search</b> finds an exact word or phrase. Capital letters do not matter.</li>
-  <li><b>History</b>, on each day's page, lists its older versions. If you delete something by
+  <li><b>History</b>, on each entry, lists its older versions. If you delete something by
     accident, click <b>Restore this version</b>. The text it replaces stays in History too.</li>
-  <li><b>Export all</b> downloads a zip with one text file per day, all photos and every old version.
+  <li>To delete an entry, empty its title and text and press Save. It moves to
+    <a href="/deleted">Deleted entries</a>, where you can restore it.</li>
+  <li><b>Export all</b> downloads a zip with one text file per entry, all photos and every old version.
     The zip has no password, so keep it somewhere private.</li>
 </ul>
 
@@ -52,7 +61,7 @@
   <tr><td>Where the real diary is stored. Stop the app and move the old file and the photos
     folder yourself, or the app starts an empty diary.</td><td>app.py</td><td>REAL_DB</td></tr>
   <tr><td>How long added text is grouped into one version</td><td>store.py</td><td>GROUP_FOR</td></tr>
-  <tr><td>Wait before autosaving, in thousandths of a second</td><td>static/editor.js</td><td>saveIn(1000)</td></tr>
+  <tr><td>Wait before autosaving, in thousandths of a second</td><td>static/editor.js</td><td>sendIn(1000)</td></tr>
   <tr><td>Colors, text size and page width</td><td>static/style.css</td><td>:root and body</td></tr>
 </table>
 
@@ -62,16 +71,24 @@
 <pre>.venv\Scripts\python -c "from app import *; s = Store(str(REAL_DB)); s.set_setting('password', ''); s.set_setting('secret_key', '')"</pre>
 <p>Start the real diary again and it asks for a new password.</p>
 
+<h2>Importing from Journey</h2>
+<p>The first command only previews and changes nothing. The second one imports. Entries that are
+  already there are skipped, so it is safe to run twice. Add <code>--fake</code> to use the test diary.</p>
+<pre>.venv\Scripts\python import_journey.py "C:\path\to\journey.zip"
+.venv\Scripts\python import_journey.py "C:\path\to\journey.zip" --write</pre>
+
 <h2>The code files</h2>
 <table class="help">
   <tr><th>File</th><th>What it does</th></tr>
   <tr><td>app.py</td><td>Starts the app, checks the login, and answers every page request</td></tr>
   <tr><td>store.py</td><td>Reads and writes the database: saving, versions and conflicts</td></tr>
-  <tr><td>marks.py</td><td>Finds bold, bullets, times and photos for the Read page</td></tr>
-  <tr><td>static/editor.js</td><td>Autosave, Add time, retries and the "which text" question, in the browser</td></tr>
+  <tr><td>marks.py</td><td>Finds bold, bullets, times and photos for reading</td></tr>
+  <tr><td>static/editor.js</td><td>Drafts, Save, Add time, popups, retries and the "which text" question, in the browser</td></tr>
+  <tr><td>static/timeline.js</td><td>Remembers how far the entry list was scrolled</td></tr>
   <tr><td>static/style.css</td><td>How the pages look</td></tr>
   <tr><td>templates/</td><td>The pages themselves. base.html holds the menu; this page is help.html</td></tr>
   <tr><td>fake_entries.py</td><td>The made-up entries in the test diary</td></tr>
-  <tr><td>test_app.py</td><td>Automatic checks. Run: <code>.venv\Scripts\python -m unittest</code></td></tr>
+  <tr><td>import_journey.py</td><td>Copies entries and photos from a Journey zip</td></tr>
+  <tr><td>test_app.py, test_import.py</td><td>Automatic checks. Run: <code>.venv\Scripts\python -m unittest</code></td></tr>
 </table>
 {% endblock %}

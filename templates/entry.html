@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% macro words(parts) %}{% for bold, part in parts %}{% if bold %}<b>{{ part }}</b>{% else %}{{ part }}{% endif %}{% endfor %}{% endmacro %}
+{% block page %}panes{% endblock %}
+{% block timeline %}{% include "timeline.html" %}{% endblock %}
+{% block content %}
+<p class="row">
+  <b>{{ when.strftime("%A") }} {{ when.day }} {{ when.strftime("%B %Y, %H:%M") }}</b>
+  <a href="/history/{{ entry.id }}">History</a>
+</p>
+
+{# Reading. Every line of the text becomes exactly one p, h2, li or img: editor.js counts them. #}
+<article id="reader" tabindex="0" title="Click to edit" {{ "hidden" if editing }}>
+{% if entry.saved_title %}<h1>{{ entry.saved_title }}</h1>{% endif %}
+{% for kind, content in blocks %}
+  {% if kind == "photo" and content in photos %}<img src="{{ url_for('photo', name=content) }}" alt="{{ content }}" loading="lazy">
+  {% elif kind == "photo" %}<p class="bad">Photo not found: {{ content }}</p>
+  {% elif kind == "time" %}<h2>{{ content }}</h2>
+  {% elif kind == "list" %}<ul>{% for item in content %}<li>{{ words(item) }}</li>{% endfor %}</ul>
+  {% else %}<p>{{ words(content) }}</p>{% endif %}
+{% endfor %}
+</article>
+
+{# Writing. #}
+<section id="editor" {{ "hidden" if not editing }}>
+  <p class="row">
+    <button id="save" class="main-button" title="Ctrl+S">Save</button> <button id="add-time">Add time</button>
+    <span id="status" role="status"></span>
+    <a id="login-again" href="/login" target="_blank" hidden>Log in again in a new tab</a>
+  </p>
+  <section id="conflict" hidden>
+    <h2>This entry was also changed somewhere else</h2>
+    <p>Both texts are safe in History. Which one should be used? The other one is:</p>
+    <pre id="other"></pre>
+    <button id="use-mine">Use the text below</button>
+    <button id="use-other">Use the other text</button>
+    <button id="use-both">Join both</button>
+  </section>
+  <input id="title" value="{{ entry.title }}" data-saved="{{ entry.saved_title }}" placeholder="Title" aria-label="Title" autocomplete="off">
+  {# The line break after each textarea tag is needed: browsers drop the first one. #}
+  <textarea id="box" data-id="{{ entry.id }}" data-rev="{{ entry.rev }}" data-written="{{ when.isoformat() }}" autocomplete="off" aria-label="Entry">
+{{ entry.text }}</textarea>
+  <textarea id="saved-text" autocomplete="off" hidden>
+{{ entry.saved_text }}</textarea>
+</section>
+
+<dialog id="leave" aria-labelledby="leave-title">
+  <h2 id="leave-title">Save this entry?</h2>
+  <p>You have changes that are only a draft. Discarded text can still be found in History.</p>
+  <p class="row">
+    <button id="leave-save" class="main-button">Save</button>
+    <button id="leave-draft">Leave as draft</button>
+    <button id="leave-discard">Discard changes</button>
+    <button id="leave-cancel">Keep editing</button>
+  </p>
+</dialog>
+<script src="/static/editor.js"></script>
+{% endblock %}
