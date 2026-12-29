@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>{{ d.strftime("%A") }} {{ d.day }} {{ d.strftime("%B %Y") }}</h1>
+<p class="row">
+  <a href="/day/{{ before }}">← Day before</a> <a href="/day/{{ after }}">Day after →</a>
+  <a href="/read/{{ d }}">Read</a> <a href="/history/{{ d }}">History</a>
+  <button id="add-time">Add time</button> <span id="status" role="status"></span>
+  <a id="login-again" href="/login" target="_blank" hidden>Log in again in a new tab</a>
+</p>
+<section id="conflict" hidden>
+  <h2>This page was also changed somewhere else</h2>
+  <p>Both texts are safe in History. Which should be the page? The other text is:</p>
+  <pre id="other"></pre>
+  <button id="use-mine">Use the text below</button>
+  <button id="use-other">Use the other text</button>
+  <button id="use-both">Join both</button>
+</section>
+{# The line break after the tag is needed: browsers drop the first one. #}
+<textarea id="box" data-day="{{ d }}" data-rev="{{ rev }}" autocomplete="off" aria-label="Entry">
+{{ text }}</textarea>
+<script src="/static/editor.js"></script>
+{% endblock %}

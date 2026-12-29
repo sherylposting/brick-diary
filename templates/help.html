@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Help</h1>
+
+<h2>Writing</h2>
+<ul>
+  <li><b>Today</b> opens today's page. There is one page per day.</li>
+  <li>There is no save button. Your text is saved about a second after you stop typing.</li>
+  <li><b>Saved</b> means the PC has confirmed it has your text.</li>
+  <li><b>Not saved. Retrying…</b> means it has not. Keep the page open: your text stays on
+    screen and is sent again every few seconds. Check that the app is still running on the PC.</li>
+  <li>If the same day was changed in another window, you are asked which text to use.
+    You can also join both.</li>
+</ul>
+
+<h2>Bold, bullets, times and photos</h2>
+<p>Type these marks while writing, then click <b>Read</b> to see the result.</p>
+<ul>
+  <li>Bold: <code>**important**</code></li>
+  <li>Bullets: start each line with a dash and a space, like <code>- milk</code></li>
+  <li>Time: <b>Add time</b> puts the time where your cursor is. A time alone on a line becomes a heading.</li>
+  <li>Photo: <code>[photo: name.png]</code> alone on a line shows that file from the photos folder,
+    <code>{{ photos }}</code>. It can show png, jpg, gif and webp files. Removing the line hides
+    the photo but does not delete the file.</li>
+</ul>
+
+<h2>Finding and undoing</h2>
+<ul>
+  <li><b>Calendar</b>: filled days have an entry. Click any day to open it.</li>
+  <li><b>Search</b> finds an exact word or phrase. Capital letters do not matter.</li>
+  <li><b>History</b>, on each day's page, lists its older versions. If you delete something by
+    accident, click <b>Restore this version</b>. The text it replaces stays in History too.</li>
+  <li><b>Export all</b> downloads a zip with one text file per day, all photos and every old version.
+    The zip has no password, so keep it somewhere private.</li>
+</ul>
+
+<h2>Starting and stopping</h2>
+<p>In PowerShell, go to the <code>diary-app</code> folder and run one of these. Ctrl+C stops the app.</p>
+<ul>
+  <li>Test diary: <code>.venv\Scripts\python app.py --fake</code></li>
+  <li>Real diary: <code>.venv\Scripts\python app.py</code></li>
+</ul>
+<p>The diary you have open now is stored in <code>{{ path }}</code>.</p>
+
+<h2>Changing settings</h2>
+<p>Settings are lines in the code. Open the file, search for the name, change the value and save.
+  Then restart the app and reload the page.</p>
+<table class="help">
+  <tr><th>Setting</th><th>File</th><th>Search for</th></tr>
+  <tr><td>How long a login lasts</td><td>app.py</td><td>PERMANENT_SESSION_LIFETIME</td></tr>
+  <tr><td>Wrong passwords allowed, and the wait in seconds</td><td>app.py</td><td>MAX_TRIES</td></tr>
+  <tr><td>Where the real diary is stored. Stop the app and move the old file and the photos
+    folder yourself, or the app starts an empty diary.</td><td>app.py</td><td>REAL_DB</td></tr>
+  <tr><td>How long added text is grouped into one version</td><td>store.py</td><td>GROUP_FOR</td></tr>
+  <tr><td>Wait before autosaving, in thousandths of a second</td><td>static/editor.js</td><td>saveIn(1000)</td></tr>
+  <tr><td>Colors, text size and page width</td><td>static/style.css</td><td>:root and body</td></tr>
+</table>
+
+<h2>Changing the real diary's password</h2>
+<p>Stop the app, then run this. It removes the old password and logs out every device.
+  Your entries are not touched.</p>
+<pre>.venv\Scripts\python -c "from app import *; s = Store(str(REAL_DB)); s.set_setting('password', ''); s.set_setting('secret_key', '')"</pre>
+<p>Start the real diary again and it asks for a new password.</p>
+
+<h2>The code files</h2>
+<table class="help">
+  <tr><th>File</th><th>What it does</th></tr>
+  <tr><td>app.py</td><td>Starts the app, checks the login, and answers every page request</td></tr>
+  <tr><td>store.py</td><td>Reads and writes the database: saving, versions and conflicts</td></tr>
+  <tr><td>marks.py</td><td>Finds bold, bullets, times and photos for the Read page</td></tr>
+  <tr><td>static/editor.js</td><td>Autosave, Add time, retries and the "which text" question, in the browser</td></tr>
+  <tr><td>static/style.css</td><td>How the pages look</td></tr>
+  <tr><td>templates/</td><td>The pages themselves. base.html holds the menu; this page is help.html</td></tr>
+  <tr><td>fake_entries.py</td><td>The made-up entries in the test diary</td></tr>
+  <tr><td>test_app.py</td><td>Automatic checks. Run: <code>.venv\Scripts\python -m unittest</code></td></tr>
+</table>
+{% endblock %}

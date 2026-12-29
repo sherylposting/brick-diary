@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% macro words(parts) %}{% for bold, part in parts %}{% if bold %}<b>{{ part }}</b>{% else %}{{ part }}{% endif %}{% endfor %}{% endmacro %}
+{% block content %}
+<h1>{{ d.strftime("%A") }} {{ d.day }} {{ d.strftime("%B %Y") }}</h1>
+<p class="row">
+  <a href="/read/{{ before }}">← Day before</a> <a href="/read/{{ after }}">Day after →</a>
+  <a href="/day/{{ d }}">Edit</a> <a href="/history/{{ d }}">History</a>
+</p>
+<article>
+{% for kind, content in blocks %}
+  {% if kind == "photo" and content in photos %}<img src="{{ url_for('photo', name=content) }}" alt="{{ content }}" loading="lazy">
+  {% elif kind == "photo" %}<p class="bad">Photo not found: {{ content }}</p>
+  {% elif kind == "time" %}<h2>{{ content }}</h2>
+  {% elif kind == "list" %}<ul>{% for item in content %}<li>{{ words(item) }}</li>{% endfor %}</ul>
+  {% else %}<p>{{ words(content) }}</p>{% endif %}
+{% endfor %}
+</article>
+{% endblock %}

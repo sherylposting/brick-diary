@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Search</h1>
+<form method="post" action="/search">
+  <input type="search" name="words" value="{{ words }}" aria-label="Search for" autocomplete="off" autofocus required>
+  <button>Search</button>
+</form>
+{% for day, part in results %}
+<h2><a href="/day/{{ day }}">{{ day }}</a></h2>
+<pre>…{{ part }}…</pre>
+{% else %}
+{% if words %}<p>Nothing found.</p>{% endif %}
+{% endfor %}
+{% endblock %}

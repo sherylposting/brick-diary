@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Diary</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  {% if fake %}<p class="fake">Test diary with fake entries. Do not write anything real here.</p>{% endif %}
+  {% if session.logged_in %}
+  <nav>
+    <a href="/">Today</a> <a href="/calendar/">Calendar</a> <a href="/search">Search</a>
+    <a href="/export">Export all</a> <a href="/help">Help</a>
+    <form method="post" action="/logout"><button>Log out</button></form>
+  </nav>
+  {% endif %}
+  <main>{% block content %}{% endblock %}</main>
+</body>
+</html>
