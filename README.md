@@ -11,6 +11,8 @@ The concept is a minimal, open source, understandable diary which I can see the 
 - New "questionnaire" / "conversation" shippable vibe app concept which considers a few popular diary formats (other than Journey)
 - Backups... eh, lol
 - Sanity check / de-vibe everything at the end
+- The password 10 char thing is kind of annoying
+- Add a claude disclaimer at the bottom
 
 ## What it does
 
