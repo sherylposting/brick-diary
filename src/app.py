@@ -160,9 +160,9 @@ def create_app(db_path, test=False):
     @app.get("/manifest.json")
     def manifest():
         """Tells Chrome how to install the diary as an app."""
-        name = "Brick test diary" if test else "Brick diary"
-        icons = [{"src": f"/static/icon-{size}.png", "sizes": f"{size}x{size}", "type": "image/png",
-                  "purpose": purpose} for size in (192, 512) for purpose in ("any", "maskable")]
+        name = "Brick Test Diary" if test else "Brick Diary"
+        icons = [dict(src=f"/static/icon-{file}.png", sizes=f"{size}x{size}", type="image/png", purpose=use)
+                 for file, size, use in ((192, 192, "any"), (512, 512, "any"), ("phone", 512, "maskable"))]
         return jsonify(name=name, short_name=name, start_url="/", scope="/", display="standalone",
                        background_color="#ffffff", theme_color="#205a8c", icons=icons)
 

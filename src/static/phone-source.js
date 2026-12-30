@@ -30,7 +30,7 @@ function askPassword(explanation = "") {
     const input = make("input", { type: "password", autocomplete: "current-password", required: true, ariaLabel: "Password" });
     const message = make("p", { role: "status" }, explanation);
     const form = make("form", { className: "row" }, input, make("button", { className: "main-button" }, "Open"));
-    const screen = make("section", { id: "lock" }, make("h1", {}, "Brick diary"), form, message);
+    const screen = make("section", { id: "lock" }, make("h1", {}, "Brick Diary"), form, message);
     form.onsubmit = async (event) => {
       event.preventDefault();
       message.textContent = "Checking…";
