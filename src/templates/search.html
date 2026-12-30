@@ -1,14 +1,11 @@
 {% extends "base.html" %}
 {% block content %}
 <h1>Search</h1>
-<form method="post" action="/search">
-  <input type="search" name="words" value="{{ words }}" aria-label="Search for" autocomplete="off" autofocus required>
+{# "post" keeps the words out of the address even if the script does not load. #}
+<form method="post" id="search">
+  <input type="search" id="words" aria-label="Search for" autocomplete="off" autofocus required>
   <button>Search</button>
 </form>
-{% for item, part in results %}
-<h2><a href="/entry/{{ item.id }}">{{ item.heading }}</a> · {{ item.when.strftime("%Y-%m-%d %H:%M") }}</h2>
-<pre>…{{ part }}…</pre>
-{% else %}
-{% if words %}<p>Nothing found.</p>{% endif %}
-{% endfor %}
+<div id="results"></div>
+<script src="/static/search.js"></script>
 {% endblock %}

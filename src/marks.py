@@ -1,5 +1,4 @@
-"""What Python needs to know about the marks in an entry. static/richtext.js draws them."""
-import os
+"""Which photo and video files are allowed, and which ones an entry mentions."""
 import re
 
 # Not SVG: an SVG picture can contain scripts.
@@ -25,32 +24,9 @@ def photo_ending(start):
     return None
 
 
-ATTACHMENT_LINE = re.compile(r"\s*\[(?:photo|video|file): ([^\]/\\]+)\]\s*")
 ATTACHED = re.compile(r"\[(?:photo|video|file): ([^\]/\\]+)\]")  # anywhere in a text
-TIME = re.compile(r"\s*(\d\d:\d\d)\s*")
 
 
 def attached_names(texts):
     """The names of all photos and files that these texts mention."""
     return {name for text in texts for name in ATTACHED.findall(text)}
-
-
-def without_marks(line):
-    """'- **a** \\*b\\*' becomes 'a *b*'."""
-    line = re.sub(r"^\s*(- |> ?|#{1,3} )", "", line)
-    for mark in (r"\*\*", "~~", r"\*"):
-        line = re.sub(rf"(?<!\\){mark}(\S(?:.*?\S)?)(?<!\\){mark}", r"\1", line)
-    return re.sub(r"\\([*~#>])", r"\1", line).strip()
-
-
-def summary(title, text):
-    """What the entry list shows: a heading, the start of the text, and what is attached."""
-    lines = [without_marks(line) for line in text.split("\n")
-             if line.strip() and not ATTACHMENT_LINE.fullmatch(line) and not TIME.fullmatch(line)]
-    if not title and lines:
-        title = lines.pop(0)  # like Journey, the first line stands in for a title
-    names = [m[1] for m in map(ATTACHMENT_LINE.fullmatch, text.split("\n")) if m]
-    endings = [os.path.splitext(name)[1].lower() for name in names]
-    return {"heading": title[:80] or "Untitled", "snippet": " ".join(lines)[:120],
-            "photos": sum(ending in PHOTO_TYPES for ending in endings),
-            "videos": sum(ending in VIDEO_TYPES for ending in endings)}

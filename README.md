@@ -66,7 +66,7 @@ page on the public internet.
 src/                the app
     app.py              start here: login and pages
     store.py            the database
-    marks.py            small helpers for photos and the entry list
+    marks.py            small helpers for photos
     import_journey.py   the Journey import
     templates/          the pages (HTML)
     static/             styles and browser code (CSS, JavaScript)
@@ -82,22 +82,28 @@ CLAUDE.md           rules for the AI that helps write the code
 ```
  YOUR BROWSER  (http://127.0.0.1:5000)
 +--------------------------------------------------------------+
-|  templates/*.html        the pages                           |
-|  static/style.css        how they look                       |
-|  static/timeline.js      entry list, select, delete          |
+|  templates/*.html        the pages, without any diary text   |
+|  static/home.js          fills in the entry list and Trash   |
+|  static/calendar.js      fills in the calendar               |
+|  static/search.js        searches your entries               |
+|  static/entry.js         opens one entry                     |
+|  static/timeline.js      draws lists; select and delete      |
 |  static/editor.js        drafts, Save, retries, photos       |
 |  static/richtext.js      shows **bold** as bold              |
 |    `- vendor/codemirror.js   ready-made text editor          |
+|  static/helpers.js       dates and short texts for lists     |
+|  static/style.css        how the pages look                  |
+|  static/source.js        the only script that asks Python    |
 +-------------------------------+------------------------------+
                                 |
-        asks for pages, sends   |   never leaves this computer
+        asks for entries, sends |   never leaves this computer
         drafts and photos       |
                                 v
  PYTHON  (python src/app.py)
 +--------------------------------------------------------------+
 |  app.py                  checks the login on every request,  |
 |     |                    then answers it                     |
-|     +-- marks.py             photo types, list previews      |
+|     +-- marks.py             which photo files are allowed   |
 |     +-- import_journey.py    reads a Journey zip             |
 |     `-- store.py             the only file that uses the     |
 |            |                 database                        |

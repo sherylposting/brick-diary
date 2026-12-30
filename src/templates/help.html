@@ -95,14 +95,18 @@
   <tr><th>File</th><th>What it does</th></tr>
   <tr><td>app.py</td><td>Starts the app, checks the login, and answers every page request</td></tr>
   <tr><td>store.py</td><td>Reads and writes the database: saving, versions and conflicts</td></tr>
-  <tr><td>marks.py</td><td>Finds photos and removes marks for the entry list</td></tr>
+  <tr><td>marks.py</td><td>Which photos and videos are allowed, and which ones an entry uses</td></tr>
+  <tr><td>static/source.js</td><td>The only script that asks app.py for entries or sends it changes</td></tr>
+  <tr><td>static/helpers.js</td><td>Dates, and the heading and preview each entry gets in lists</td></tr>
+  <tr><td>static/home.js, calendar.js, search.js</td><td>Fill in those pages, in the browser</td></tr>
+  <tr><td>static/entry.js</td><td>Opens an entry, then starts the editor</td></tr>
   <tr><td>static/richtext.js</td><td>Draws bold, headings, bullets and photos while you write</td></tr>
   <tr><td>static/vendor/codemirror.js</td><td>CodeMirror, the ready-made text editor. Not meant to be read;
     codemirror-build/ says how it was made</td></tr>
   <tr><td>static/editor.js</td><td>Drafts, Save, popups, retries and the "which text" question, in the browser</td></tr>
-  <tr><td>static/timeline.js</td><td>The entry list: scroll position, selecting and deleting</td></tr>
+  <tr><td>static/timeline.js</td><td>The entry list: drawing it, scroll position, selecting and deleting</td></tr>
   <tr><td>static/style.css</td><td>How the pages look</td></tr>
-  <tr><td>templates/</td><td>The pages themselves. base.html holds the menu; this page is help.html</td></tr>
+  <tr><td>templates/</td><td>The pages, without any diary text. base.html holds the menu; this page is help.html</td></tr>
   <tr><td>import_journey.py</td><td>Copies entries and photos from a Journey zip</td></tr>
   <tr><td>tests/</td><td>Automatic checks. Run: <code>.venv\Scripts\python -m unittest</code></td></tr>
 </table>

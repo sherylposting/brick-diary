@@ -1,20 +1,60 @@
-// The entry list: scroll position, selecting several entries, and deleting.
-const timeline = document.getElementById("timeline");
-const items = [...timeline.querySelectorAll(".item")];
-const selectButton = document.getElementById("select");
+// The entry list: drawing it, scroll position, selecting several entries, and deleting.
+const timeline = find("timeline");
+const selectButton = find("select");
 const actionButtons = [...timeline.querySelectorAll(".select-action")];
-const askDialog = document.getElementById("ask");
-const idsForm = document.getElementById("ids-form");
+const askDialog = find("ask");
+let items = []; // the links in the list, once it is drawn
 
-// --- Keep the list where it was when another entry is opened ----------------
+// --- Drawing -------------------------------------------------------------------
 
-const currentItem = timeline.querySelector(".current");
-timeline.scrollTop = Number(sessionStorage.getItem("timelineScroll")); // only a number, no text
-if (currentItem) {
-  const top = currentItem.offsetTop - timeline.scrollTop;
-  if (top < 0 || top > timeline.clientHeight - 60) timeline.scrollTop = currentItem.offsetTop - 100;
+function drawItem(entry, isCurrent) {
+  const { heading, snippet, photos, videos } = summary(entry);
+  const day = readDay(entry.written_at);
+  const details = [timeText(entry)];
+  if (entry.is_draft) details.push("draft");
+  if (videos) details.push(videos === 1 ? "1 video" : videos + " videos");
+  if (photos) details.push(photos === 1 ? "1 photo" : photos + " photos");
+  const item = make("a", { className: isCurrent ? "item current" : "item", href: "/entry/" + entry.id },
+    make("input", { type: "checkbox", tabIndex: -1, ariaLabel: "Select " + heading, hidden: true }),
+    make("span", { className: "date" }, make("b", {}, String(day.getDate())), weekday(day, "short")),
+    make("span", { className: "words" }, make("b", {}, heading), make("small", {}, details.join(" · ")),
+         make("span", {}, snippet)));
+  item.dataset.id = entry.id;
+  return item;
 }
-window.addEventListener("pagehide", () => sessionStorage.setItem("timelineScroll", timeline.scrollTop));
+
+// current is the id of the entry that is open beside the list, if any.
+function showTimeline(entries, { trash = false, current = null } = {}) {
+  let month = null;
+  for (const entry of entries) {
+    const itsMonth = monthAndYear(readDay(entry.written_at));
+    if (itsMonth !== month) find("list").append(make("h2", {}, itsMonth));
+    month = itsMonth;
+    find("list").append(drawItem(entry, entry.id === current));
+  }
+  if (!entries.length) find("list").append(make("p", {}, "No entries here."));
+  items = [...timeline.querySelectorAll(".item")];
+  items.forEach(letClickSelect);
+  selectButton.hidden = false;
+  find("trash-link").hidden = trash;
+  for (const button of actionButtons) button.hidden = (button.dataset.action === "delete") === trash;
+
+  // Keep the list where it was when another entry is opened.
+  timeline.scrollTop = Number(sessionStorage.getItem("timelineScroll")); // only a number, no text
+  const currentItem = timeline.querySelector(".current");
+  if (currentItem) {
+    const top = currentItem.offsetTop - timeline.scrollTop;
+    if (top < 0 || top > timeline.clientHeight - 60) timeline.scrollTop = currentItem.offsetTop - 100;
+  }
+  // After Save or Back, the page returns to where it was. A normal link starts at the top.
+  const scrollName = "scroll " + location.pathname;
+  const { type } = performance.getEntriesByType("navigation")[0]; // "navigate", "reload" or "back_forward"
+  if (type !== "navigate" && scrollY === 0) scrollTo(0, Number(sessionStorage.getItem(scrollName)));
+  window.addEventListener("pagehide", () => {
+    sessionStorage.setItem("timelineScroll", timeline.scrollTop);
+    sessionStorage.setItem(scrollName, scrollY);
+  });
+}
 
 // --- Delete, restore, delete forever -----------------------------------------
 
@@ -23,32 +63,35 @@ const QUESTIONS = { // action: [button, explanation]
   erase: ["Delete forever", "This erases the text, its History and its photos. It cannot be undone."],
 };
 
-function act(action, ids) {
-  idsForm.querySelectorAll("input").forEach((input) => input.remove());
-  for (const id of ids) {
-    const input = document.createElement("input");
-    input.type = "hidden";
-    input.name = "id";
-    input.value = id;
-    idsForm.append(input);
+async function moveNow(action, ids) {
+  try {
+    await source.move(action, ids);
+  } catch (error) {
+    if (error.loginNeeded) location.href = "/login";
+    find("ask-title").textContent = "That did not work";
+    find("ask-text").textContent = `Check that the app is still running, then try again (${error.message}).`;
+    find("ask-yes").hidden = true;
+    if (!askDialog.open) askDialog.showModal();
+    return;
   }
-  idsForm.action = "/entries/" + action;
-  if (action === "restore") return idsForm.submit(); // harmless, so no question
-  const [button, explanation] = QUESTIONS[action];
-  const what = ids.length === 1 ? "this entry" : `${ids.length} entries`;
-  document.getElementById("ask-title").textContent = `${button.replace("Delete", "Delete " + what)}?`;
-  document.getElementById("ask-text").textContent = explanation;
-  document.getElementById("ask-yes").textContent = button;
-  askDialog.showModal();
-  document.getElementById("ask-cancel").focus(); // Enter by accident deletes nothing
+  if (action === "erase") location.href = "/trash";
+  else location.href = action === "restore" && ids.length === 1 ? "/entry/" + ids[0] : "/";
 }
 
-document.getElementById("ask-cancel").onclick = () => askDialog.close();
-// The buttons on an entry that is in Trash.
-document.addEventListener("click", (event) => {
-  const button = event.target.closest("[data-entry-action]");
-  if (button) act(button.dataset.entryAction, [button.dataset.id]);
-});
+function act(action, ids) {
+  if (action === "restore") return moveNow(action, ids); // harmless, so no question
+  const [button, explanation] = QUESTIONS[action];
+  const what = ids.length === 1 ? "this entry" : `${ids.length} entries`;
+  find("ask-title").textContent = `${button.replace("Delete", "Delete " + what)}?`;
+  find("ask-text").textContent = explanation;
+  find("ask-yes").textContent = button;
+  find("ask-yes").hidden = false;
+  find("ask-yes").onclick = () => moveNow(action, ids);
+  askDialog.showModal();
+  find("ask-cancel").focus(); // Enter by accident deletes nothing
+}
+
+find("ask-cancel").onclick = () => askDialog.close();
 
 // --- Selecting ---------------------------------------------------------------
 
@@ -58,14 +101,14 @@ const checkbox = (item) => item.querySelector("input");
 const selected = () => items.filter((item) => checkbox(item).checked);
 
 function showSelection() {
-  document.getElementById("select-count").textContent = `${selected().length} selected`;
+  find("select-count").textContent = `${selected().length} selected`;
   for (const button of actionButtons) button.disabled = selected().length === 0;
 }
 
 selectButton.onclick = () => {
   selecting = !selecting;
   selectButton.textContent = selecting ? "Cancel" : "Select";
-  document.getElementById("select-tools").hidden = !selecting;
+  find("select-tools").hidden = !selecting;
   for (const item of items) {
     checkbox(item).hidden = !selecting;
     checkbox(item).checked = false;
@@ -74,7 +117,7 @@ selectButton.onclick = () => {
   showSelection();
 };
 
-document.getElementById("select-all").onclick = () => {
+find("select-all").onclick = () => {
   const everything = selected().length < items.length; // a second click clears them all
   for (const item of items) checkbox(item).checked = everything;
   showSelection();
@@ -84,7 +127,7 @@ for (const button of actionButtons) {
   button.onclick = () => act(button.dataset.action, selected().map((item) => item.dataset.id));
 }
 
-items.forEach((item, index) => {
+function letClickSelect(item, index) {
   item.addEventListener("click", (event) => {
     if (!selecting) return;
     event.preventDefault(); // select the entry instead of opening it
@@ -98,4 +141,4 @@ items.forEach((item, index) => {
       showSelection();
     });
   });
-});
+}

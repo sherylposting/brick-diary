@@ -13,7 +13,6 @@ const INLINE = new RegExp([
   /(?<!\*)\*(?=[^\s*])(?<italic>.+?)(?<=[^\s\\*])\*(?!\*)/,
   /~~(?=\S)(?<strike>.+?)(?<=[^\s\\])~~/,
 ].map((part) => part.source).join("|"), "g");
-const ATTACHMENT = /^\s*\[(photo|video|file): ([^\]\/\\]+)\]\s*$/;
 
 // Calls mark(from, to) for characters to hide and style(from, to, name) for text.
 function findInline(text, start, mark, style) {
@@ -51,7 +50,7 @@ class Photo extends CM.WidgetType {
   toDOM(view) {
     const holder = document.createElement("span");
     const image = document.createElement("img");
-    image.src = "/photo/" + encodeURIComponent(this.name);
+    image.src = source.photoAddress(this.name);
     image.alt = this.name;
     image.className = "photo";
     image.onload = () => view.requestMeasure();
@@ -71,7 +70,7 @@ class Video extends CM.WidgetType {
   toDOM(view) {
     const holder = document.createElement("span");
     const video = document.createElement("video");
-    video.src = "/photo/" + encodeURIComponent(this.name);
+    video.src = source.photoAddress(this.name);
     video.className = "photo";
     video.controls = true;
     video.preload = "metadata"; // only the first picture and the length, until you press play

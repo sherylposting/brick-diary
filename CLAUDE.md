@@ -30,13 +30,15 @@ When I'm vague about how something should behave, copy the Journey app.
 - Allowed extras: `tzdata` (timezones for the import) and CodeMirror (the text editor, in `src/static/vendor`; rebuild notes in `codemirror-build/`). Ask before adding another.
 - Stay under 2200 lines of app code, excluding tests and `src/static/vendor`. Tell me before going over.
 - App code goes in `src/`, tests in `tests/`.
+- The phone will reuse these pages offline. So the list, day, calendar, search, Trash and entry pages are built in the browser: their templates contain no diary text, and only `static/source.js` talks to Python. History, Import, Export and Help are built by Python and need the PC.
+- Put an entry's text into a page with `textContent` or `make()`, never `innerHTML`.
 - Favor obvious code over clever code.
 - `README.md` has diagrams of how it fits together. Keep it and the Help page up to date.
 
 ## Scope
 - Built: login, separate entries with optional titles, scrolling entry list, calendar, search, Markdown formatting while typing, photos and mp4 videos (button, paste, drag), version history, Trash, selecting several entries, Journey import, export all, Help page.
-- Not built yet: backups, phone access.
-- Out: offline phone use, tags, reminders, mood, weather, location.
+- Not built yet: backups, and an offline phone app that syncs with the PC through Tailscale.
+- Out: tags, reminders, mood, weather, location.
 
 ## Reading, writing, saving
 - An entry opens for reading. Click it to edit; click off it or press Esc to stop.

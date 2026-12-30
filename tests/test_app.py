@@ -17,7 +17,6 @@ from werkzeug.wrappers import Response
 
 from app import create_app
 from import_journey import html_to_marks
-from marks import summary
 from store import Store
 from tests.journey_zip import sunset_png
 
@@ -46,6 +45,9 @@ class DiaryTest(unittest.TestCase):
     def save(self, text, base, final=False, title="", entry_id=ID):
         return self.client.post(f"/api/entry/{entry_id}", json={
             "title": title, "text": text, "base": base, "final": final, "written_at": WHEN})
+
+    def move(self, action, ids):
+        return self.client.post("/api/entries/" + action, json={"ids": ids if isinstance(ids, list) else [ids]})
 
     def texts(self):
         return [v["text"] for v in self.store.versions(ID)]
@@ -103,7 +105,7 @@ class DiaryTest(unittest.TestCase):
 
     def test_open_tab_after_restoring_older_backup(self):
         self.assertEqual(self.save("not in the backup", 7).status_code, 200)
-        self.assertIn(b"not in the backup", self.client.get("/").data)
+        self.assertEqual(self.store.entries()[0]["text"], "not in the backup")
 
     def test_retry_after_lost_reply_makes_no_copy(self):
         self.save("hello", 0)
@@ -131,17 +133,6 @@ class DiaryTest(unittest.TestCase):
         self.assertEqual((page["saved_text"], page["text"]), ("saved", "saved and more"))
         self.assertEqual(self.texts(), ["saved and more", "saved"])
 
-    def test_same_day_entries_stay_separate(self):
-        for number in (1, 2):
-            page = self.client.get("/new?day=2026-01-15", follow_redirects=True)
-            self.assertIn(b"Thursday 15 January 2026", page.data)
-            self.save(f"text {number}", 0, final=True, title=f"Title {number}", entry_id=page.request.path[7:])
-        for url in ("/", "/day/2026-01-15"):
-            page = self.client.get(url).data
-            self.assertIn(b"Title 1", page)
-            self.assertIn(b"Title 2", page)
-        self.assertNotIn(b"Title 1", self.client.get("/day/2026-01-16").data)
-
     def test_title_changes_are_versioned_and_conflict(self):
         self.save("same", 0, title="One")
         self.save("same", 1, title="Two")
@@ -151,24 +142,24 @@ class DiaryTest(unittest.TestCase):
     def test_emptied_entry_stays_in_list(self):
         self.save("precious", 0, final=True)
         self.save("", 1, final=True)
-        self.assertIn(b"Untitled", self.client.get("/").data)
+        self.assertEqual([e["id"] for e in self.client.get("/api/entries").json], [ID])
         self.assertEqual(self.store.entries(trash=True), [])
 
-    def test_entry_in_trash_can_be_read_but_not_edited(self):
+    def test_entry_in_trash_can_be_read(self):
         self.save("precious", 0, final=True)
         self.save("precious draft", 1)
-        self.client.post("/entries/delete", data={"id": ID})
-        self.assertNotIn(b"precious", self.client.get("/").data)
-        page = self.client.get(f"/entry/{ID}").data
-        self.assertIn(b"precious draft</textarea>", page)
-        self.assertNotIn(b"editor.js", page)
-        self.client.post("/entries/restore", data={"id": ID})
+        self.move("delete", ID)
+        self.assertEqual(self.client.get("/api/entries").json, [])
+        self.assertEqual(self.client.get("/api/entries?trash=yes").json[0]["text"], "precious draft")
+        entry = self.client.get(f"/api/entry/{ID}").json
+        self.assertEqual((entry["trashed"], entry["text"]), (True, "precious draft"))
+        self.move("restore", ID)
         entry = self.store.entry(ID)
         self.assertEqual((entry["saved_text"], entry["text"]), ("precious", "precious draft"))
 
     def test_typing_in_open_tab_brings_entry_back_from_trash(self):
         self.save("a", 0, final=True)
-        self.client.post("/entries/delete", data={"id": ID})
+        self.move("delete", ID)
         self.assertEqual(self.save("a, still typing", 1).status_code, 200)
         self.assertFalse(self.store.entry(ID)["trashed"])
 
@@ -179,10 +170,10 @@ class DiaryTest(unittest.TestCase):
         self.save("zebra-secret\n[photo: mine.png]\n[photo: shared.png]", 0, final=True)
         self.save("[photo: shared.png]", 0, final=True, entry_id="other-entry")
         self.save("only in history now", 1, final=True, entry_id="other-entry")
-        self.client.post("/entries/erase", data={"id": ID})  # not in Trash, so refused
+        self.move("erase", ID)  # not in Trash, so refused
         self.assertEqual(self.store.entry(ID)["rev"], 1)
-        self.client.post("/entries/delete", data={"id": ID})
-        self.client.post("/entries/erase", data={"id": [ID, "other-entry"]})
+        self.move("delete", ID)
+        self.move("erase", [ID, "other-entry"])
         self.assertEqual(self.texts(), [])
         self.assertEqual({f.name for f in photos.iterdir()}, {"shared.png", "unrelated.png"})
         self.assertNotIn(b"zebra-secret", Path(self.store.path).read_bytes())
@@ -203,10 +194,10 @@ class DiaryTest(unittest.TestCase):
     def test_delete_and_restore_several(self):
         for n in range(3):
             self.save(f"text {n}", 0, final=True, title=f"T{n}", entry_id=f"entry-num-{n}")
-        ids = {"id": ["entry-num-0", "entry-num-1", "unknown-id"]}
-        self.client.post("/entries/delete", data=ids)
+        ids = ["entry-num-0", "entry-num-1", "unknown-id"]
+        self.move("delete", ids)
         self.assertEqual([e["title"] for e in self.store.entries()], ["T2"])
-        self.client.post("/entries/restore", data={"id": [*ids["id"], "entry-num-2"]})
+        self.move("restore", [*ids, "entry-num-2"])
         self.assertEqual([(e["title"], e["text"]) for e in self.store.entries()],
                          [("T0", "text 0"), ("T1", "text 1"), ("T2", "text 2")])
         self.assertEqual(len(self.store.versions("entry-num-2")), 1)
@@ -234,19 +225,22 @@ class DiaryTest(unittest.TestCase):
                 self.assertEqual(len(store.versions()), 2)
             self.assertTrue(Path(path.replace(".db", "-before-upgrade.db")).exists())
 
-    def test_text_is_shown_as_text(self):
+    def test_text_is_never_html(self):
         self.save("<script>alert(1)</script>", 0, final=True)
-        pages = [self.client.get(f"/entry/{ID}"), self.client.get(f"/history/{ID}"),
-                 self.client.post("/search", data={"words": "ALERT"})]
-        for page in pages:
-            self.assertIn(b"&lt;script&gt;alert(1)", page.data)
-            self.assertNotIn(b"<script>alert", page.data)
+        page = self.client.get(f"/history/{ID}").data
+        self.assertIn(b"&lt;script&gt;alert(1)", page)
+        self.assertNotIn(b"<script>alert", page)
+        # The other pages are built by our scripts, so none of them may turn text into HTML.
+        for file in SRC.glob("static/*.js"):
+            self.assertNotRegex(file.read_text(encoding="utf-8"), r"innerHTML|outerHTML|insertAdjacentHTML|document\.write")
 
-    def test_list_shows_no_marks(self):
-        self.assertEqual(summary("", "## Big **day**\n02:03\n- a *b* ~~c~~ \\*d\\* 2 * 3\n[photo: p.png]"),
-                         {"heading": "Big day", "snippet": "a b c *d* 2 * 3", "photos": 1, "videos": 0})
-        self.assertEqual(summary("t", "[video: a.mp4]\n[file: b.MP4]\n[file: c.pdf]"),
-                         {"heading": "t", "snippet": "", "photos": 0, "videos": 2})
+    def test_pages_contain_no_diary_text(self):
+        """Only /api/ sends entries, so the phone can keep the pages without keeping your words."""
+        self.save("secret words", 0, final=True, title="secret title")
+        for url in ("/", "/trash", "/day/2026-01-15", "/new", f"/entry/{ID}", "/calendar/", "/calendar/2026-01", "/search"):
+            reply = self.client.get(url)
+            self.assertEqual(reply.status_code, 200)
+            self.assertNotIn(b"secret", reply.data, url)
 
     def test_photos_need_login_and_stay_in_their_folder(self):
         for name in ("a b.png", "bad.svg"):
@@ -269,9 +263,9 @@ class DiaryTest(unittest.TestCase):
             self.save(f"[{word}: {name}]", 0, final=True, entry_id="entry-" + word)
         self.store.set_trash(["entry-video", "entry-file"], True)
         path = self.app.extensions["photos"] / name
-        self.client.post("/entries/erase", data={"id": "entry-video"})
+        self.move("erase", "entry-video")
         self.assertTrue(path.exists())
-        self.client.post("/entries/erase", data={"id": "entry-file"})
+        self.move("erase", "entry-file")
         self.assertFalse(path.exists())
 
     def test_adding_photos(self):
@@ -300,7 +294,7 @@ class DiaryTest(unittest.TestCase):
         self.assertEqual(len(json.loads(z.read("all-versions.json"))), 2)
 
     def test_no_requests_to_other_sites(self):
-        for url in ("/login", "/", f"/entry/{ID}", "/calendar/", "/search", "/help", f"/history/{ID}"):
+        for url in ("/login", "/", "/trash", "/new", f"/entry/{ID}", "/calendar/", "/search", "/help", f"/history/{ID}"):
             policy = self.client.get(url).headers["Content-Security-Policy"]
             self.assertIn("default-src 'none'", policy)
             self.assertNotRegex(policy, r"http|\*")
@@ -328,6 +322,38 @@ class DiaryTest(unittest.TestCase):
             browser.terminate()
             browser.wait()
         return bad
+
+    @unittest.skipUnless(BROWSER, "needs Chrome or Edge")
+    def test_real_browser_pages(self):
+        """The list, one day, a new entry, calendar, search, Trash, and an entry that cannot be loaded."""
+        html = "<img src=x onerror=alert(1)><b>"
+        self.save("## Big **day**\n02:03\n- a *b* ~~c~~ \\*d\\* 2 * 3\n[photo: p.png]", 0, final=True)
+        self.save(html + " [a.c?]", 0, final=True, title=html, entry_id="html-entry")
+        self.save("deleted words", 0, final=True, entry_id="deleted-entry")
+        self.move("delete", "deleted-entry")
+        self.client.post("/api/entry/older-entry", json={"title": "", "text": "older", "base": 0, "final": False,
+                                                         "written_at": "2024-02-29T00:05:00"})
+        result = self.drive_browser(PAGES_DRIVER).result
+        self.assertNotIn("error", result, result)
+        big = "15|Thu|Big day|21:40 · 1 photo|a b c *d* 2 * 3"
+        with_html = f"15|Thu|{html}|21:40|{html} [a.c?]"
+        self.assertEqual(result, {
+            "when": "Thursday 15 January 2026, 21:40",
+            "summary": {"heading": "t", "snippet": "", "photos": 0, "videos": 2}, "emoji": 80,
+            "months": ["January 2026", "February 2024"],
+            "list": [big, with_html, "29|Thu|older|00:05 · draft|"],
+            "day": "15 January 2026", "dayList": [big, with_html], "trashLink": True,
+            "newWhen": "Thursday 15 January 2026", "newIsWriting": True, "newSaved": True,
+            "month": "January 2026", "blanks": 3, "days": 31, "written": ["/day/2026-01-15"],
+            "around": ["/calendar/2025-12", "/calendar/2026-02"], "leapDays": 29,
+            "found": [html], "foundPart": f"…{html}\n{html} [a.c?]…", "notFound": "Nothing found.", "address": "",
+            "trashList": ["15|Thu|deleted words|21:40|"], "trashButtons": ["Restore", "Delete forever"],
+            "trashReadOnly": True, "restored": True,
+            "broken": True, "brokenLocked": True, "scrolled": 700, "scrollKept": 700})
+        self.assertEqual(self.store.entries(trash=True), [])
+        new = next(e for e in self.store.entries() if e["text"] == "for that day")
+        self.assertRegex(new["id"], "^[0-9a-f]{16}$")
+        self.assertRegex(new["written_at"], r"^2026-01-15T\d\d:\d\d:\d\d$")
 
     @unittest.skipUnless(BROWSER, "needs Chrome or Edge")
     def test_real_browser_formatting(self):
@@ -410,13 +436,15 @@ class BadConnection:
             self.result = json.loads(environ["wsgi.input"].read(int(environ["CONTENT_LENGTH"])))
             self.finished.set()
             reply = Response("ok")
-        elif path.startswith("/api/") and self.failures:
+        elif path == "/api/entry/broken-entry":
+            reply = Response("connection problem", status=503)
+        elif path.startswith("/api/") and environ["REQUEST_METHOD"] == "POST" and self.failures:
             if self.failures.pop(0) == "reply never arrives":
                 Response.from_app(self.app, environ, buffered=True)
             reply = Response("connection problem", status=503)
         else:
             reply = Response.from_app(self.app, environ, buffered=True)
-            if path == "/" or path.startswith("/entry/"):
+            if reply.mimetype == "text/html":
                 reply.set_data(reply.get_data().replace(
                     b"</body>", b'<script src="/driver.js"></script></body>'))
         return reply(environ, start_response)
@@ -494,7 +522,7 @@ const steps = [async () => {
   actionButtons[0].click();
   result.deletePopup = askDialog.open;
   nextLoad();
-  idsForm.querySelector(".danger").click();
+  find("ask-yes").click();
 }, async () => {                   // now on the entry list
   result.listEmpty = items.length === 0;
   nextLoad();
@@ -512,9 +540,96 @@ const steps = [async () => {
 
 DRIVER_END = """
 const report = (error) => fetch("/result", { method: "POST",
-  body: JSON.stringify({ ...result, step, error: String(error), status: statusText.textContent }) });
+  body: JSON.stringify({ ...result, step, error: String(error), status: find("status")?.textContent, page: location.pathname }) });
 setTimeout(() => report("this step took too long"), 15000);
-steps[step]().catch(report);
+// The page is busy until its script has fetched and drawn everything.
+until(() => document.body.ariaBusy !== "true").then(() => steps[step]()).catch(report);
+"""
+
+PAGES_DRIVER = """
+const texts = (selector, parent = document) => [...parent.querySelectorAll(selector)].map((each) => each.textContent);
+const listTexts = () => items.map((item) => [texts(".date b", item), item.querySelector(".date").lastChild.data,
+                                             ...texts(".words > *", item)].join("|"));
+const go = (address) => { nextLoad(); location.href = address; };
+const look = async (words) => {
+  find("words").value = words;
+  find("results").replaceChildren();
+  document.querySelector("#search button").click();
+  await until(() => find("results").children.length);
+};
+const steps = [async () => {
+  result.when = find("when").textContent;
+  result.summary = summary({ title: "t", text: "[video: a.mp4]\\n[file: b.MP4]\\n[file: c.pdf]" });
+  const long = summary({ title: "\\u{1F600}".repeat(90), text: "" }).heading;
+  result.emoji = long === "\\u{1F600}".repeat(80) ? 80 : long;
+  go("/");
+}, async () => {
+  result.months = texts("#list h2");
+  result.list = listTexts();
+  go("/day/2026-01-15");
+}, async () => {
+  result.day = find("day").textContent;
+  result.dayList = listTexts();
+  result.trashLink = !find("trash-link").hidden;
+  nextLoad();
+  find("write-for-day").click();
+}, async () => {
+  result.newWhen = find("when").textContent.split(",")[0];
+  result.newIsWriting = editor.className === "writing" && document.activeElement === view.contentDOM;
+  type("for that day");
+  nextLoad();
+  saveEntry();
+}, async () => {
+  result.newSaved = reading() && box.value === "for that day";
+  go("/calendar/2026-01");
+}, async () => {
+  result.month = find("month").textContent;
+  result.blanks = [...find("weeks").rows[0].cells].filter((cell) => !cell.textContent).length;
+  result.days = document.querySelectorAll("td a").length;
+  result.written = [...document.querySelectorAll("td a.written")].map((link) => link.getAttribute("href"));
+  result.around = [find("month-before"), find("month-after")].map((link) => link.getAttribute("href"));
+  go("/calendar/2024-02");
+}, async () => {
+  result.leapDays = document.querySelectorAll("td a").length;
+  go("/search");
+}, async () => {
+  await look("ONERROR");
+  result.found = texts("#results h2 a");
+  result.foundPart = texts("#results pre")[0];
+  await look("abc?");
+  result.notFound = find("results").textContent;
+  result.address = location.search;
+  go("/trash");
+}, async () => {
+  result.trashList = listTexts();
+  selectButton.click();
+  result.trashButtons = actionButtons.filter((button) => !button.hidden).map((button) => button.textContent);
+  selectButton.click();
+  nextLoad();
+  items[0].click();
+}, async () => {
+  result.trashReadOnly = editor.className === "in-trash" && !view.contentDOM.isContentEditable
+    && !find("save") && !find("delete") && typeof saveEntry === "undefined";
+  nextLoad();
+  document.querySelector('[data-entry-action="restore"]').click();
+}, async () => {
+  result.restored = reading() && box.value === "deleted words" && items.length === 5;
+  go("/entry/broken-entry");
+}, async () => {
+  result.broken = document.querySelector("main .bad").textContent.includes("could not be loaded");
+  result.brokenLocked = find("editor").hidden && find("box").readOnly;
+  go("/entry/a-long-entry");
+}, async () => {
+  type("line\\n".repeat(200));
+  await until(() => statusText.textContent === "Draft saved");
+  scrollTo(0, 700);
+  result.scrolled = scrollY;
+  nextLoad();
+  saveEntry();
+}, async () => {
+  result.scrollKept = scrollY;
+  await fetch("/result", { method: "POST", body: JSON.stringify(result) });
+}];
 """
 
 FORMAT_DRIVER = """

@@ -2,14 +2,15 @@
 {% block page %}panes home{% endblock %}
 {% block timeline %}{% include "timeline.html" %}{% endblock %}
 {% block content %}
-{% if day %}
-<h1>{{ day.day }} {{ day.strftime("%B %Y") }}</h1>
-<p><a href="/new?day={{ day }}">Write a new entry for this day</a></p>
-{% elif trash %}
-<h1>Trash</h1>
-<p>Click an entry to read it. You can restore it or delete it forever, or use Select for several.
-  Nothing leaves Trash by itself.</p>
-{% else %}
-<p>Click an entry to read it, or write a new one.</p>
-{% endif %}
+<p id="about-all" hidden>Click an entry to read it, or write a new one.</p>
+<section id="about-day" hidden>
+  <h1 id="day"></h1>
+  <p><a id="write-for-day">Write a new entry for this day</a></p>
+</section>
+<section id="about-trash" hidden>
+  <h1>Trash</h1>
+  <p>Click an entry to read it. You can restore it or delete it forever, or use Select for several.
+    Nothing leaves Trash by itself.</p>
+</section>
+<script src="/static/home.js"></script>
 {% endblock %}

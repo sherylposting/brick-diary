@@ -1,5 +1,5 @@
 // The entry page: reading, writing, draft autosave and the real Save.
-const find = (id) => document.getElementById(id);
+// entry.js starts this file once the entry is in the boxes.
 const box = find("box");
 const titleBox = find("title");
 const editor = find("editor");
@@ -55,7 +55,7 @@ function sendIn(milliseconds) {
   timer = setTimeout(() => send(), milliseconds);
 }
 
-// --- Talking to the server --------------------------------------------------
+// --- Storing it --------------------------------------------------
 
 // send() stores a draft. send(true) is the real Save.
 async function send(final = false) {
@@ -67,21 +67,13 @@ async function send(final = false) {
   // If the first try did arrive, the server recognises it and stores no copy.
   if (pending === null) pending = { content: content(), base: rev, final: final };
   try {
-    const reply = await fetch("/api/entry/" + box.dataset.id, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...JSON.parse(pending.content), base: pending.base,
-                             final: pending.final, written_at: box.dataset.written }),
-      signal: AbortSignal.timeout(10000),
-      keepalive: pending.content.length < 20000, // finish even if the tab closes
-    });
-    find("login-again").hidden = reply.status !== 401;
-    if (!reply.ok && reply.status !== 409) throw new Error("not saved");
-    const answer = await reply.json();
+    const answer = await source.save(box.dataset.id, { ...JSON.parse(pending.content), base: pending.base,
+      final: pending.final, written_at: box.dataset.written });
+    find("login-again").hidden = true;
     const sent = pending;
     pending = null;
     failed = false;
-    if (reply.status === 409) {
+    if (answer.conflict) {
       lockTyping(true);
       if (content() !== sent.content) sendIn(0); // first store what was typed meanwhile
       else askWhichToKeep(answer);
@@ -93,8 +85,9 @@ async function send(final = false) {
     if (content() !== stored) sendIn(1000);
     else if (sent.final) openPage(destination);
     else showStored();
-  } catch {
+  } catch (error) {
     failed = true;
+    find("login-again").hidden = !error.loginNeeded;
     show("Not saved. Retrying…", true);
     sendIn(3000);
   } finally {
@@ -135,9 +128,7 @@ async function stopEditing() {
 // A new entry has no saved text to go back to, so the whole entry goes to Trash.
 async function trashNewEntry(link) {
   try {
-    const reply = await fetch("/entries/delete", {
-      method: "POST", body: new URLSearchParams({ id: box.dataset.id }) });
-    if (!reply.ok) throw new Error("not moved");
+    await source.move("delete", [box.dataset.id]);
     openPage(link || "/");
   } catch {
     show("Could not discard. Your draft is still here.", true);
@@ -241,15 +232,10 @@ async function addPhotos(files) {
   for (const file of files) {
     show(`Adding ${file.name}…`);
     try {
-      const form = new FormData();
-      form.append("photo", file);
-      const reply = await fetch("/api/photo", {
-        method: "POST", body: form, signal: AbortSignal.timeout(600000) });
-      find("login-again").hidden = reply.status !== 401;
-      const answer = await reply.json();
-      if (!reply.ok) throw new Error(answer.error);
-      insertPhotoLine(answer.name); // only now, when the PC has the whole photo
+      const { name } = await source.addPhoto(file);
+      insertPhotoLine(name); // only now, when the PC has the whole photo
     } catch (error) {
+      find("login-again").hidden = !error.loginNeeded;
       problem = `${file.name} was not added: ${error.message}`;
     }
   }

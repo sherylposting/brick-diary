@@ -1,15 +1,11 @@
 {% extends "base.html" %}
 {% block content %}
-<h1>{{ first.strftime("%B %Y") }}</h1>
-<p class="row"><a href="/calendar/{{ before.strftime('%Y-%m') }}">← Month before</a>
-  <a href="/calendar/{{ after.strftime('%Y-%m') }}">Month after →</a></p>
+<h1 id="month"></h1>
+<p class="row"><a id="month-before">← Month before</a> <a id="month-after">Month after →</a></p>
 <table>
-  <tr>{% for name in ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"] %}<th>{{ name }}</th>{% endfor %}</tr>
-  {% for week in weeks %}
-  <tr>{% for d in week %}<td>{% if d.month == first.month %}
-    <a href="/day/{{ d }}" class="{{ 'written' if d.isoformat() in written }} {{ 'today' if d == today }}">{{ d.day }}</a>
-  {% endif %}</td>{% endfor %}</tr>
-  {% endfor %}
+  <thead><tr><th>Mo</th><th>Tu</th><th>We</th><th>Th</th><th>Fr</th><th>Sa</th><th>Su</th></tr></thead>
+  <tbody id="weeks"></tbody>
 </table>
 <p>Filled days have entries. Click a day to see them or to write one for it. The outlined day is today.</p>
+<script src="/static/calendar.js"></script>
 {% endblock %}

@@ -109,7 +109,7 @@ class ImportTest(unittest.TestCase):
         send(self.zip.read_bytes())
         self.assertIn(b"IMPORTED and checked: 3 entries", client.post("/import/run").data)
         self.assertFalse(upload.exists())
-        self.assertIn(b"Example Daily #2", client.get("/").data)
+        self.assertIn("Example Daily #2", client.get("/api/entries").text)
         with client.get(f"/photo/{FIRST}-3fe0000000000000.png") as reply:
             self.assertEqual(reply.status_code, 200)
 

@@ -3,20 +3,19 @@
 {% block timeline %}{% include "timeline.html" %}{% endblock %}
 {% block content %}
 <p class="row">
-  <b>{{ when.strftime("%A") }} {{ when.day }} {{ when.strftime("%B %Y, %H:%M") }}</b>
-  {% if trash %}
-  In Trash
-  <button data-entry-action="restore" data-id="{{ entry.id }}">Restore</button>
-  <button data-entry-action="erase" data-id="{{ entry.id }}">Delete forever</button>
-  {% else %}
-  <a href="/history/{{ entry.id }}">History</a> <button id="delete">Delete</button>
-  {% endif %}
+  <b id="when"></b>
+  <span class="row only-in-trash">
+    In Trash
+    <button data-entry-action="restore">Restore</button>
+    <button data-entry-action="erase">Delete forever</button>
+  </span>
+  <span class="row not-in-trash"><a id="history">History</a> <button id="delete">Delete</button></span>
 </p>
 
-{# The same boxes are used for reading and writing. The class decides how they look. #}
-<section id="editor" class="{{ 'in-trash' if trash else 'writing' if editing else 'reading' }}">
-  {% if not trash %}
-  <p class="row" id="tools">
+{# The same boxes are used for reading and writing. entry.js fills them and sets the class, which
+   decides how they look. #}
+<section id="editor" hidden>
+  <p class="row not-in-trash" id="tools">
     <button id="save" class="main-button" title="Ctrl+S">Save</button>
     <button id="add-photo">Add photo or video</button>
     <input type="file" id="photo-files" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4" multiple hidden>
@@ -24,7 +23,7 @@
     <span id="status" role="status"></span>
     <a id="login-again" href="/login" target="_blank" hidden>Log in again in a new tab</a>
   </p>
-  <section id="conflict" hidden>
+  <section id="conflict" class="not-in-trash" hidden>
     <h2>This entry was also changed somewhere else</h2>
     <p>Both texts are safe in History. Which one should be used? The other one is:</p>
     <pre id="other"></pre>
@@ -32,20 +31,13 @@
     <button id="use-other">Use the other text</button>
     <button id="use-both">Join both</button>
   </section>
-  {% endif %}
-  <input id="title" value="{{ entry.title }}" data-saved="{{ entry.saved_title }}" placeholder="Title" aria-label="Title" autocomplete="off" {{ "readonly" if trash or not editing }}>
+  <input id="title" placeholder="Title" aria-label="Title" autocomplete="off" readonly>
   <div id="rich" hidden></div>
-  {# The line break after each textarea tag is needed: browsers drop the first one. #}
-  <textarea id="box" data-id="{{ entry.id }}" data-rev="{{ entry.rev }}" data-written="{{ when.isoformat() }}" data-nonce="{{ g.nonce }}" autocomplete="off" aria-label="Entry" {{ "readonly" if trash or not editing }}>
-{{ entry.text }}</textarea>
-  <textarea id="saved-text" autocomplete="off" hidden>
-{{ entry.saved_text }}</textarea>
+  <textarea id="box" data-nonce="{{ g.nonce }}" autocomplete="off" aria-label="Entry" readonly hidden></textarea>
+  <textarea id="saved-text" autocomplete="off" hidden></textarea>
 </section>
-<script src="/static/vendor/codemirror.js"></script>
-<script src="/static/richtext.js"></script>
 
-{% if not trash %}
-<dialog id="leave" aria-labelledby="leave-title">
+<dialog id="leave" class="not-in-trash" aria-labelledby="leave-title">
   <h2 id="leave-title">Save this entry?</h2>
   <p>You have changes that are only a draft. Discarded text can still be found in
     History, or in Trash if the entry is new.</p>
@@ -56,6 +48,5 @@
     <button id="leave-cancel">Keep editing</button>
   </p>
 </dialog>
-<script src="/static/editor.js"></script>
-{% endif %}
+<script src="/static/entry.js"></script>
 {% endblock %}
