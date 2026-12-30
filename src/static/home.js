@@ -4,7 +4,6 @@ start(async () => {
   const day = readDay(location.pathname.replace("/day/", ""));
   find("about-trash").hidden = !trash;
   find("about-day").hidden = !day;
-  find("about-all").hidden = trash || day !== null;
   if (day) {
     find("day").textContent = `${day.getDate()} ${monthAndYear(day)}`;
     find("write-for-day").href = "/new?day=" + dayText(day);
