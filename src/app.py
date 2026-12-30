@@ -164,7 +164,7 @@ def create_app(db_path, test=False):
         icons = [dict(src=f"/static/icon-{file}.png", sizes=f"{size}x{size}", type="image/png", purpose=use)
                  for file, size, use in ((192, 192, "any"), (512, 512, "any"), ("phone", 512, "maskable"))]
         return jsonify(name=name, short_name=name, start_url="/", scope="/", display="standalone",
-                       background_color="#ffffff", theme_color="#205a8c", icons=icons)
+                       background_color="#fff6f5", theme_color="#cf2b41", icons=icons)
 
     @app.get("/api/version")
     def version():

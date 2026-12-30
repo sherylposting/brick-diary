@@ -16,7 +16,7 @@ function storedAs(path) {
   return path;
 }
 
-const NEEDS_PC = `<!doctype html><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark"><title>Diary</title>
+const NEEDS_PC = `<!doctype html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/static/style.css"><title>Diary</title>
 <h1>This needs the PC</h1><p>History, Import, Export and Help only work while the phone can reach the
 diary on the PC.</p><p><a href="/">Back to the entries</a></p>`;
 
