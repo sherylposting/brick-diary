@@ -262,7 +262,9 @@ document.addEventListener("paste", (event) => {
 }, true);
 const hasFiles = (event) => event.dataTransfer.types.includes("Files");
 document.addEventListener("dragover", (event) => {
-  if (hasFiles(event)) event.preventDefault(); // allow dropping
+  if (!hasFiles(event)) return;
+  event.preventDefault(); // allow dropping
+  event.dataTransfer.dropEffect = "copy"; // without this, Windows may delete the original file
 }, true);
 document.addEventListener("drop", (event) => {
   if (!hasFiles(event)) return;

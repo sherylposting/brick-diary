@@ -471,6 +471,7 @@ class DiaryTest(unittest.TestCase):
         photo = r"\[photo: [\d-]+-[0-9a-f]+\.png\]\n"
         self.assertRegex(text, rf"^first line\n{photo}{photo}\nlast line\n{photo}$")
         self.assertEqual(result["shown"], 3)
+        self.assertEqual(result["dragging"], [True, "copy"])  # after "move", Windows deletes your original
         self.assertIn("notes.txt was not added: Only png", result["message"])
         self.assertEqual(len(list(self.app.extensions["photos"].iterdir())), 3)
 
@@ -970,6 +971,11 @@ const steps = [async () => {
   find("photo-files").files = withFile(picture, "b.png").files;
   find("photo-files").dispatchEvent(new Event("change"));
   await added(2);
+  // Not a real DragEvent, because Chrome ignores dropEffect on a DataTransfer that a script made.
+  const over = new Event("dragover", { bubbles: true, cancelable: true });
+  over.dataTransfer = { types: ["Files"], dropEffect: "move" };
+  view.contentDOM.dispatchEvent(over);
+  result.dragging = [over.defaultPrevented, over.dataTransfer.dropEffect];
   const last = [...document.querySelectorAll(".cm-line")].at(-1).getBoundingClientRect();
   view.contentDOM.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true,
     clientX: last.right - 3, clientY: last.top + 8, dataTransfer: withFile(picture, "c.png") }));
