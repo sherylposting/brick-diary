@@ -55,6 +55,14 @@
   Ctrl+C stops it.</p>
 <p>Your diary is stored in <code>{{ path }}</code>.</p>
 
+<h2>Using it on your phone</h2>
+<p>The app must be running on the PC, and the PC must be awake. Install Tailscale on both, sign in to
+  the same account, and run this once on the PC:</p>
+<pre>tailscale serve --bg 5000</pre>
+<p>It prints an address ending in <code>.ts.net</code>. Open that on your phone. To switch phone access
+  off: <code>tailscale serve reset</code>. Never use <code>tailscale funnel</code>: it would put the
+  login page on the public internet.</p>
+
 <h2>Changing settings</h2>
 <p>Settings are lines in the code, in the <code>src</code> folder. Open the file, search for the name, change the value and save.
   Then restart the app and reload the page.</p>

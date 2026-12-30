@@ -22,7 +22,9 @@ The concept is a minimal, open source, understandable diary which I can see the 
 - History of older versions for every entry, and a Trash
 - Import from a Journey zip, and export of everything as text files, photos and JSON
 
-Not there yet: automatic backups and access from a phone.
+- Access from your phone through Tailscale
+
+Not there yet: automatic backups.
 
 ## Running it
 
@@ -41,6 +43,22 @@ last line is needed to start the app. The Help page explains the rest.
 
 To see it with entries in it, open Import and choose `example-journey-big.zip`, a made-up export from
 the Journey app.
+
+## Using it on your phone
+
+[Tailscale](https://tailscale.com) connects your own devices privately, so the diary stays off the
+public internet. The app must be running on the PC, and the PC must be awake.
+
+1. Install Tailscale on the PC and the phone, and sign in to the same account on both.
+2. On the PC, run `tailscale serve --bg 5000`. The first time, it may ask you to allow HTTPS.
+3. Open the address it prints, ending in `.ts.net`, on the phone and log in.
+
+`tailscale serve reset` switches it off again. Never use `tailscale funnel`: it would put the login
+page on the public internet.
+
+```
+ phone  ==(encrypted, your devices only)==>  Tailscale on the PC  -->  127.0.0.1:5000 (the diary)
+```
 
 ## What's in this folder
 

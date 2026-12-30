@@ -69,6 +69,24 @@ class DiaryTest(unittest.TestCase):
             self.assertEqual(self.login(stranger, "wrong").status_code, 401)
         self.assertEqual(self.login(stranger).status_code, 429)
 
+    def test_phone_through_tailscale(self):
+        # What Tailscale Serve passes on: the phone's address, and that it used https.
+        phone = {"Host": "my-pc.tail1234.ts.net", "X-Forwarded-Proto": "https"}
+        client = self.app.test_client()
+        address = "https://my-pc.tail1234.ts.net"
+        self.assertEqual(client.get("/", headers=phone, base_url=address).status_code, 302)  # to login
+        reply = client.post("/login", data={"password": "test password"}, base_url=address,
+                            headers={**phone, "Origin": address})
+        self.assertIn("Secure", reply.headers["Set-Cookie"])
+        entry = {"title": "", "text": "from phone", "base": 0, "written_at": WHEN}
+        for origin, status in ((address, 200), ("https://other.tail1234.ts.net", 403)):
+            reply = client.post(f"/api/entry/{ID}", json=entry, base_url=address,
+                                headers={**phone, "Origin": origin})
+            self.assertEqual(reply.status_code, status)
+        for host in ("evil.example", "evil-ts.net", "my-pc.ts.net.evil.example"):
+            self.assertEqual(client.get("/login", base_url="http://" + host).status_code, 400, host)
+        self.assertNotIn("Secure", self.login(self.app.test_client()).headers["Set-Cookie"])
+
     def test_posts_from_other_sites_are_refused(self):
         reply = self.client.post(f"/api/entry/{ID}", json={"text": "x", "base": 0},
                                  headers={"Origin": "http://evil.example"})

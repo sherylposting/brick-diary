@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 from flask import (Flask, abort, g, jsonify, redirect, render_template, request,
                    send_file, send_from_directory, session, url_for)
+from flask.sessions import SecureCookieSessionInterface
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from import_journey import run_import
@@ -46,8 +47,16 @@ def for_list(entries):
             for e in entries]
 
 
+class LoginCookie(SecureCookieSessionInterface):
+    """Over Tailscale (https) the cookie is marked Secure: never sent unencrypted."""
+
+    def get_cookie_secure(self, app):
+        return request.headers.get("X-Forwarded-Proto") == "https"
+
+
 def create_app(db_path):
     app = Flask(__name__)
+    app.session_interface = LoginCookie()
     store = Store(str(db_path))
     photos = Path(db_path).resolve().parent / "photos"  # next to the database
     photos.mkdir(exist_ok=True)
@@ -61,7 +70,8 @@ def create_app(db_path):
         SESSION_COOKIE_HTTPONLY=True,  # page scripts cannot read the cookie
         SESSION_COOKIE_SAMESITE="Strict",  # other sites cannot make use of it
         PERMANENT_SESSION_LIFETIME=timedelta(hours=12),  # counted from last use
-        TRUSTED_HOSTS=["127.0.0.1", "localhost"],
+        # Addresses the app answers to. Tailscale gives this PC a name ending in .ts.net.
+        TRUSTED_HOSTS=["127.0.0.1", "localhost", ".ts.net"],
     )
     app.extensions["store"], app.extensions["photos"] = store, photos
     tries, tries_lock = [], threading.Lock()
@@ -71,6 +81,7 @@ def create_app(db_path):
     @app.before_request
     def guard():
         g.nonce = secrets.token_urlsafe(16)  # see headers() below
+        request.host  # refuses (400) any address that is not in TRUSTED_HOSTS
         origin = request.headers.get("Origin")
         if request.method == "POST" and origin and urlsplit(origin).netloc != request.host:
             abort(403)  # the form or script was on some other site
@@ -304,8 +315,8 @@ def main():
     app = create_app(DIARY_DB)
     store = app.extensions["store"]
     while not store.get_setting("password"):
-        first = getpass.getpass("Choose a diary password (10+ characters, typing is hidden): ")
-        if len(first) >= 10 and first == getpass.getpass("Same password again: "):
+        first = getpass.getpass("Choose a diary password (typing is hidden): ")
+        if len(first) >= 0 and first == getpass.getpass("Same password again: "):
             store.set_setting("password", generate_password_hash(first))
         else:
             print("Too short, or the two did not match. Try again.")

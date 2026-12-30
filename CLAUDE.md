@@ -9,6 +9,8 @@ When I'm vague about how something should behave, copy the Journey app.
 - I know Python. Explain in plain language with a concrete example; define technical terms.
 - Make small decisions yourself and tell me what you picked. Ask only if the choice affects privacy, could lose entries, or is hard to undo.
 - If I ask what you think, answer first. Don't change anything until I say so.
+- When we're discussing ideas, take one topic at a time. Answer my question, then pause and ask what I think or what's unclear. Don't move to the next topic or treat something as decided until I say so.
+- Ask only a few key questions, one at a time.
 - Do one build step at a time, then stop so I can try it.
 
 ## Privacy
