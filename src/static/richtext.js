@@ -32,6 +32,48 @@ function findInline(text, start, mark, style) {
   }
 }
 
+// --- Lists ------------------------------------------------------------------------
+
+const ITEM = /^(\s*)(- |(\d+)\. )/;
+const levelOf = (item) => Math.floor(item[1].replace(/\t/g, "  ").length / 2); // two spaces or a tab per level
+
+// Visits every numbered line. `next` is its number if it counts on from the item above it at the same
+// level. Blank lines do not end a list, other text does. each() returns the number to count on from.
+function eachNumber(doc, each) {
+  let above = []; // above[1] is the last number one level in
+  for (let i = 1; i <= doc.lines; i++) {
+    const line = doc.line(i);
+    const item = ITEM.exec(line.text);
+    if (!item && line.text.trim()) above = [];
+    if (!item) continue;
+    const isFirst = above.length === 0;
+    const level = levelOf(item);
+    above.length = level + 1; // the next deeper list starts at 1 again
+    above[level] = item[3] ? each(line, item[3], (above[level] || 0) + 1, isFirst) : above[level];
+  }
+}
+
+// After you add, delete or move an item, the numbers below it follow. Only numbers that were counting
+// on before are changed, so one you chose yourself stays, like "3. October" and "5. October".
+const keepCounting = CM.EditorState.transactionFilter.of((edit) => {
+  const deleting = edit.isUserEvent("delete");
+  if (!edit.docChanged || !(deleting || edit.isUserEvent("input"))) return edit; // loading an entry changes nothing
+  const counted = new Map(); // where the line is after the edit, and the number it had
+  eachNumber(edit.startState.doc, (line, number, next) => {
+    if (Number(number) === next) counted.set(edit.newDoc.lineAt(edit.changes.mapPos(line.to)).number, number);
+    return Number(number);
+  });
+  const changes = [];
+  eachNumber(edit.newDoc, (line, number, next, isFirst) => {
+    const keep = counted.get(line.number) !== number || (isFirst && !deleting);
+    if (keep || Number(number) === next) return Number(number);
+    const from = line.from + line.text.indexOf(number);
+    changes.push({ from, to: from + number.length, insert: String(next) });
+    return next;
+  });
+  return changes.length ? [edit, { changes, sequential: true }] : edit; // one step, also for Ctrl+Z
+});
+
 // --- Drawing them -----------------------------------------------------------------
 
 class Bullet extends CM.WidgetType {
@@ -39,6 +81,7 @@ class Bullet extends CM.WidgetType {
   toDOM() {
     const dot = document.createElement("span");
     dot.textContent = "• ";
+    dot.className = "fmt-marker";
     return dot;
   }
   ignoreEvent() { return false; }
@@ -104,13 +147,17 @@ function drawLine(line, active, add) {
     else add(Decoration.replace({ widget }), line.from, line.to);
     return;
   }
-  const start = /^(?:(#{1,3}) |(> ?)|(\s*)- )/.exec(line.text);
-  if (start) {
-    const end = line.from + start[0].length;
-    if (start[1]) lineStyle("fmt-h" + start[1].length);
-    if (start[2]) lineStyle("fmt-quote");
-    if (start[3] !== undefined) mark(end - 2, end, new Bullet());
-    else mark(line.from, end);
+  const item = ITEM.exec(line.text);
+  const start = item || /^(?:(#{1,3}) |(> ?))/.exec(line.text);
+  if (item) {
+    const end = line.from + item[0].length;
+    add(Decoration.line({ class: "fmt-item", attributes: { style: "--level: " + levelOf(item) } }), line.from);
+    if (item[1]) add(Decoration.replace({}), line.from, end - item[2].length); // style.css indents instead
+    style(end - item[2].length, end, "fmt-marker");
+    if (!item[3]) mark(end - 2, end, new Bullet());
+  } else if (start) {
+    lineStyle(start[1] ? "fmt-h" + start[1].length : "fmt-quote");
+    mark(line.from, line.from + start[0].length);
   } else if (/^\s*\d\d:\d\d\s*$/.test(line.text)) {
     lineStyle("fmt-h3");
   }
@@ -163,17 +210,56 @@ function toggleMark(mark) {
   };
 }
 
-// Enter continues a list or quote. Enter on an empty item ends it.
+// Tab and Shift+Tab: move list items in or out one level, together with the items under them.
+// In normal text, Tab puts in a tab, and Shift+Tab takes one away from the start of the line.
+function moveItems(inwards) {
+  return (view) => {
+    const { doc, selection, readOnly } = view.state;
+    const { from, to, empty } = selection.main;
+    if (readOnly) return false;
+    if (inwards && empty && !ITEM.test(doc.lineAt(from).text)) {
+      view.dispatch(view.state.replaceSelection("\t"), { userEvent: "input" });
+      return true;
+    }
+    const last = doc.lineAt(to).number;
+    const changes = [];
+    let level = Infinity; // of the last selected item
+    for (let i = doc.lineAt(from).number; i <= doc.lines; i++) {
+      const line = doc.line(i);
+      const item = ITEM.exec(line.text);
+      if (i > last && !(item && levelOf(item) > level)) break;
+      if (i <= last) level = item ? levelOf(item) : Infinity;
+      if (!inwards) changes.push({ from: line.from, to: line.from + /^(\t| {0,2})/.exec(line.text)[0].length });
+      else if (item) changes.push({ from: line.from, insert: "  " });
+      else if (line.text) changes.push({ from: line.from, insert: "\t" });
+    }
+    view.dispatch({ changes, userEvent: "input" });
+    return true;
+  };
+}
+
+// Backspace at the start of an item moves it out one level, or makes it normal text.
+function leaveItem(view) {
+  const { from, empty } = view.state.selection.main;
+  const line = view.state.doc.lineAt(from);
+  const item = ITEM.exec(line.text);
+  if (!item || !empty || from !== line.from + item[0].length) return false;
+  if (item[1]) return moveItems(false)(view);
+  view.dispatch({ changes: { from: line.from, to: from }, userEvent: "delete" });
+  return true;
+}
+
+// Enter continues a list, quote or indented text. Enter on an empty item leaves it.
 function continueList(view) {
   const { from, to } = view.state.selection.main;
   const line = view.state.doc.lineAt(from);
-  const start = /^(\s*)(- |> |(\d+)\. )/.exec(line.text);
-  if (!start || from !== to || from < line.from + start[0].length) return false;
+  const start = /^(\s*)(- |> |(\d+)\. )?/.exec(line.text);
+  if (!start[0] || from !== to || from < line.from + start[0].length) return false;
   if (line.text.trim() === start[0].trim()) {
-    view.dispatch({ changes: { from: line.from, to: line.to } });
+    if (!leaveItem(view)) view.dispatch({ changes: { from: line.from, to: line.to }, userEvent: "delete" });
   } else {
-    const next = start[1] + (start[3] ? `${Number(start[3]) + 1}. ` : start[2]);
-    view.dispatch({ changes: { from, insert: "\n" + next },
+    const next = start[1] + (start[3] ? `${Number(start[3]) + 1}. ` : start[2] || "");
+    view.dispatch({ changes: { from, insert: "\n" + next }, userEvent: "input",
                     selection: { anchor: from + 1 + next.length }, scrollIntoView: true });
   }
   return true;
@@ -200,8 +286,11 @@ const view = new CM.EditorView({
         { key: "Mod-b", run: toggleMark("**") },
         { key: "Mod-i", run: toggleMark("*") },
         { key: "Enter", run: continueList },
+        { key: "Tab", run: moveItems(true), shift: moveItems(false) },
+        { key: "Backspace", run: leaveItem },
         ...CM.defaultKeymap, ...CM.historyKeymap,
       ]),
+      keepCounting,
       formatting,
       CM.EditorView.updateListener.of((update) => {
         if (!update.docChanged || copying) return;

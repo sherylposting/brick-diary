@@ -462,6 +462,51 @@ class DiaryTest(unittest.TestCase):
                          text.replace("- one", "- one\n- two **three**") + "\n[photo: gone.png]")
 
     @unittest.skipUnless(BROWSER, "needs Chrome or Edge")
+    def test_real_browser_lists(self):
+        """Tab, Enter and Backspace in lists. | is the cursor, or two for a selection. Numbers follow by themselves."""
+        cases = [
+            # text before, keys, text after
+            ("1. a|\n2. b\n3. c", "Enter", "1. a\n2. |\n3. b\n4. c"),                     # an item in the middle
+            ("1. a\n2. b|\n3. c", "Tab", "1. a\n  1. b|\n2. c"),
+            ("1. a\n  1. b|\n2. c", "Shift+Tab", "1. a\n2. b|\n3. c"),
+            ("1. a\n2. b|\n  1. x\n  2. y\n3. c", "Tab", "1. a\n  1. b|\n    1. x\n    2. y\n2. c"),  # with its own items
+            ("1. a\n  1. b|\n  2. c\n2. d", "Shift+Tab", "1. a\n2. b|\n  1. c\n3. d"),
+            ("1. a\n|2. b\n3. c|\n4. d", "Tab", "1. a\n  |1. b\n  2. c|\n2. d"),              # several at once
+            ("1. a\n|2. b\n|3. c\n4. d", "Delete", "1. a\n|2. c\n3. d"),                     # deleting one
+            ("|1. a\n|2. b\n3. c", "Delete", "|1. b\n2. c"),
+            ("1. a\n2. b|\n3. c", "Enter Enter", "1. a\n2. b\n|\n3. c"),                    # changed your mind
+            ("1. a\n  1. b\n  2. |", "Enter", "1. a\n  1. b\n2. |"),
+            ("1. a\n  1. |b", "Backspace Backspace", "1. a\n|b"),
+            ("- a\n- b|", "Tab Enter", "- a\n  - b\n  - |"),
+            ("1. a\n  - b|\n2. c", "Enter Shift+Tab", "1. a\n  - b\n- |\n2. c"),
+            ("1. a|\n\n2. b", "Enter", "1. a\n2. |\n\n3. b"),
+            ("9. a|\n10. b", "Enter", "9. a\n10. |\n11. b"),
+            ("1. a\n2. b|\n3. c", "Tab Ctrl+z", "1. a\n2. b|\n3. c"),                      # undone in one step
+            # Numbers you chose yourself stay.
+            ("1. a|\n3. October\n5. October", "Enter", "1. a\n2. |\n3. October\n5. October"),
+            ("3. October|\n5. October", "Enter x", "3. October\n4. x|\n5. October"),
+            ("1. a|\nnote\n2. b", "Enter", "1. a\n2. |\nnote\n2. b"),
+            ("1. a\n2|. b\n3. c", "5", "1. a\n25|. b\n26. c"),
+            # Normal text.
+            ("a|b", "Tab", "a\t|b"),
+            ("|ab|", "Tab", "\t|ab|"),                                                    # not replaced by a tab
+            ("\tab|", "Enter c Shift+Tab", "\tab\nc|"),
+            ("ab|", "Shift+Tab", "ab|"),
+            ("a|b", "Backspace", "|b"),
+        ]
+        self.save("1. a\n3. b\n3. c", 0, final=True)
+        driver = LIST_DRIVER.replace("CASES", json.dumps([case[:2] for case in cases]))
+        result = self.drive_browser(driver).result
+        self.assertNotIn("error", result, result)
+        for case, after in zip(cases, result["after"]):
+            with self.subTest(before=case[0], keys=case[1]):
+                self.assertEqual(after, case[2])
+        self.assertEqual(result["opened"], "1. a\n3. b\n3. c")  # only looking at an entry changes nothing
+        starts = [round(left) for line in result["places"] for left in line]
+        self.assertEqual(len(set(starts)), 1, starts)  # a long item goes on below its own words, also with a dot
+        self.assertGreater(result["nested"], starts[0] + 15)
+
+    @unittest.skipUnless(BROWSER, "needs Chrome or Edge")
     def test_real_browser_photos(self):
         """Paste, drag and choose a picture; a wrong file is refused with a message."""
         self.save("first line\nlast line", 0, final=True)
@@ -928,6 +973,47 @@ const steps = [async () => {
   find("plain").click();
   result.plainShown = !box.hidden && richBox.hidden && box.value;
   find("plain").click();
+  await fetch("/result", { method: "POST", body: JSON.stringify(result) });
+}];
+"""
+
+LIST_DRIVER = """
+const press = (key, more = {}) => view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true,
+  keyCode: { Tab: 9, Enter: 13, Backspace: 8, Delete: 46 }[key] || key.toUpperCase().charCodeAt(0), ...more }));
+const steps = [async () => {
+  await until(() => document.body.ariaBusy === "false");
+  result.opened = box.value;
+  clickLine(0);
+  await until(() => editor.className === "writing" && view.hasFocus);
+  result.after = [];
+  for (const [before, keys] of CASES) {
+    const [anchor, head = anchor] = [...before.matchAll(/[|]/g)].map((match, index) => match.index - index);
+    type(before.replaceAll("|", ""));
+    view.dispatch({ selection: { anchor, head } });
+    for (const key of keys.split(" ")) {
+      if (key.startsWith("Shift+")) press(key.slice(6), { shiftKey: true });
+      else if (key.startsWith("Ctrl+")) press(key.slice(5), { ctrlKey: true });
+      else if (key.length === 1) document.execCommand("insertText", false, key);
+      else press(key);
+      await new Promise((done) => setTimeout(done, 20));
+    }
+    const { from, to } = view.state.selection.main;
+    const text = view.state.doc.toString();
+    result.after.push(text.slice(0, from) + "|" + (from === to ? "" : text.slice(from, to) + "|") + text.slice(to));
+  }
+  const long = "long words ".repeat(40);
+  type(`1. ${long}\n- ${long}\n  1. nested`);
+  view.dispatch({ selection: { anchor: view.state.doc.length } }); // so the bullet is drawn as a dot
+  await until(() => document.querySelector("#rich").textContent.includes("•"));
+  // Where the words of a line begin, and where its second row begins.
+  result.places = [1, 2].map((number) => {
+    let place = view.state.doc.line(number).from + (number === 1 ? 3 : 2);
+    const first = view.coordsAtPos(place, 1);
+    while (view.coordsAtPos(place, 1).top < first.top + 5) place += 1;
+    return [first.left, view.coordsAtPos(place, 1).left];
+  });
+  result.nested = view.coordsAtPos(view.state.doc.length - 6, 1).left;
+  await until(() => statusText.textContent === "Draft saved");
   await fetch("/result", { method: "POST", body: JSON.stringify(result) });
 }];
 """

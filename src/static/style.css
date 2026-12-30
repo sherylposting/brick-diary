@@ -38,6 +38,9 @@ pre { border: 1px solid var(--line); border-radius: 6px; font: inherit; padding:
 .fmt-h1, .fmt-h2, .fmt-h3 { font-weight: bold; }
 .fmt-h1 { font-size: 1.5em; }
 .fmt-h2 { font-size: 1.25em; }
+/* A list item: its number or dot stands in front of the text, also when the text is several lines long. */
+.fmt-item { margin-left: calc((var(--level) + 1) * 1.9em); text-indent: -1.9em; }
+.fmt-marker { display: inline-block; min-width: 1.9em; text-indent: 0; text-align: right; }
 #rich .cm-line.fmt-quote { border-left: 3px solid var(--line); padding-left: .8rem; }
 #conflict { border: 1px solid var(--line); border-radius: 6px; padding: 0 1rem 1rem; margin-bottom: 1rem; }
 dialog { max-width: 30rem; background: var(--page); color: inherit; border: 1px solid var(--line); border-radius: 10px; padding: .3rem 1.3rem; }
