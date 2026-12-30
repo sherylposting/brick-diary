@@ -6,7 +6,6 @@ The concept is a minimal, open source, understandable diary which I can see the 
 
 ### TODOs
 
-- Add the phone functionality
 - Check import success
 - New "questionnaire" / "conversation" shippable vibe app concept which considers a few popular diary formats (other than Journey)
 - Backups... eh, lol
@@ -22,7 +21,7 @@ The concept is a minimal, open source, understandable diary which I can see the 
 - History of older versions for every entry, and a Trash
 - Import from a Journey zip, and export of everything as text files, photos and JSON
 
-- Access from your phone through Tailscale
+- An app for your Android phone that keeps its own copy, works while the PC is off, and syncs through Tailscale
 
 Not there yet: automatic backups.
 
@@ -41,24 +40,70 @@ On a Mac or Linux, use `python3` in the first line and `.venv/bin/python` in the
 The first start asks you to choose a password. Then open http://127.0.0.1:5000. After that, only the
 last line is needed to start the app. The Help page explains the rest.
 
-To see it with entries in it, open Import and choose `example-journey-big.zip`, a made-up export from
-the Journey app.
+To try it with made-up entries first, run `.venv\Scripts\python src/app.py --test`. That is a separate
+diary at http://127.0.0.1:5001, stored in `brick-diary-test` in your home folder. It fills itself from
+`example-journey-big.zip`, a made-up export from the Journey app, and never opens your own diary.
+
+### Start it with one word (optional)
+
+This adds a `brick-diary` command, so you don't have to remember the folder or the full command.
+
+**Windows:** in PowerShell, inside this folder, run this once:
+
+```powershell
+if (!(Test-Path $PROFILE)) { New-Item -Force -ItemType File $PROFILE }
+Add-Content $PROFILE "`nfunction brick-diary { & '$PWD\.venv\Scripts\python.exe' '$PWD\src\app.py' @args }"
+```
+
+**Mac:** in Terminal, inside this folder, run this once (on Linux with bash, use `~/.bashrc` instead):
+
+```bash
+echo "brick-diary() { '$PWD/.venv/bin/python' '$PWD/src/app.py' \"\$@\"; }" >> ~/.zshrc
+```
+
+Then open a new window. From any folder:
+
+- `brick-diary` starts your diary. Open http://127.0.0.1:5000. Ctrl+C stops it.
+- `brick-diary --test` starts the made-up one, at http://127.0.0.1:5001.
+
+If Windows says that running scripts is disabled, run
+`Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once and open a new window.
+
+If you move this folder, run the step again from the new place.
 
 ## Using it on your phone
 
-[Tailscale](https://tailscale.com) connects your own devices privately, so the diary stays off the
-public internet. The app must be running on the PC, and the PC must be awake.
+The phone keeps its own copy of your entries, so you can read and write there while the PC is off. The
+copy is behind your diary password, but not encrypted, so use a screen lock as well.
+[Tailscale](https://tailscale.com) connects your own devices privately for the sync, so the diary stays
+off the public internet.
 
 1. Install Tailscale on the PC and the phone, and sign in to the same account on both.
 2. On the PC, run `tailscale serve --bg 5000`. The first time, it may ask you to allow HTTPS.
-3. Open the address it prints, ending in `.ts.net`, on the phone and log in.
+3. In Chrome on the phone, open the address it prints, ending in `.ts.net`, with `/phone` behind it.
+   Type your diary password and wait for the copy to finish.
+4. Tap ⋮, then **Add to Home screen**, then **Install**. From now on, open the diary from its icon.
 
 `tailscale serve reset` switches it off again. Never use `tailscale funnel`: it would put the login
 page on the public internet.
 
 ```
- phone  ==(encrypted, your devices only)==>  Tailscale on the PC  -->  127.0.0.1:5000 (the diary)
+ PHONE                                                              PC
++-----------------------------+                                    +---------------------------+
+|  the same pages as on the PC|     Tailscale (encrypted,          |                           |
+|     |                       |     only your own devices)         |                           |
+|  phone-source.js  password  |                                    |                           |
+|     |                       |  1. sends photos, entries, Trash   |                           |
+|  phone-copy.js    own copy  |  ------------------------------->  |  app.py  -->  store.py    |
+|     |                       |  2. "what changed since 1240?"     |  127.0.0.1:5000           |
+|  offline.js       sync      |  <-------------------------------  |                           |
++-----------------------------+                                    +---------------------------+
 ```
+
+It syncs once each time you open the diary on the phone, and when you tap **Sync**. Something counts as
+sent only after the PC has confirmed it. If an entry changed on both since the last sync, both texts are
+kept and the phone asks which one to use. History, Import, Export, Delete forever and photos that were
+added on the PC need the PC.
 
 ## What's in this folder
 
@@ -94,6 +139,7 @@ CLAUDE.md           rules for the AI that helps write the code
 |  static/helpers.js       dates and short texts for lists     |
 |  static/style.css        how the pages look                  |
 |  static/source.js        the only script that asks Python    |
+|                          (a phone has phone-*.js, offline.js)|
 +-------------------------------+------------------------------+
                                 |
         asks for entries, sends |   never leaves this computer
@@ -119,7 +165,7 @@ CLAUDE.md           rules for the AI that helps write the code
 
 ### Inside the database
 
-`diary.db` is one SQLite file with three tables. An entry's text is never stored in `entries`; it is
+`diary.db` is one SQLite file with four tables. An entry's text is never stored in `entries`; it is
 in `versions`, which is what makes History possible.
 
 ```
@@ -137,6 +183,12 @@ in `versions`, which is what makes History possible.
 | password    hashed         |   +--------------------------------------+
 | secret_key  signs logins   |      many rows per entry
 +----------------------------+
+                                 changes
+                                +--------------------------------------+
+                                | number    1, 2, 3, ... never reused  |
+                                | entry_id  what changed: this is how  |
+                                |           the phone catches up       |
+                                +--------------------------------------+
 
  A photo is a line in the text:   [photo: beach.jpg]  -->  photos/beach.jpg
 ```

@@ -9,6 +9,9 @@ function make(tag, properties = {}, ...children) {
   return element;
 }
 
+const randomId = (bytes) => [...crypto.getRandomValues(new Uint8Array(bytes))]
+  .map((number) => number.toString(16).padStart(2, "0")).join("");
+
 // Runs a page's script. If something cannot be loaded, say so: never show an empty diary instead.
 async function start(page) {
   document.body.ariaBusy = "true";

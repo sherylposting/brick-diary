@@ -16,7 +16,7 @@
     screen and is sent again every few seconds. Check that the app is still running on the PC.</li>
   <li>If you leave a draft, it is waiting for you in the list, marked "draft". Calendar, Search
     and Export all include drafts.</li>
-  <li>If the same entry was changed in another window, you are asked which text to use.
+  <li>If the same entry was changed in another window or on your phone, you are asked which text to use.
     You can also join both.</li>
 </ul>
 
@@ -56,12 +56,16 @@
 <p>Your diary is stored in <code>{{ path }}</code>.</p>
 
 <h2>Using it on your phone</h2>
-<p>The app must be running on the PC, and the PC must be awake. Install Tailscale on both, sign in to
-  the same account, and run this once on the PC:</p>
+<p>The phone keeps its own copy of all entries, so you can read and write there while the PC is off.
+  Install Tailscale on both, sign in to the same account, and run this once on the PC:</p>
 <pre>tailscale serve --bg 5000</pre>
-<p>It prints an address ending in <code>.ts.net</code>. Open that on your phone. To switch phone access
-  off: <code>tailscale serve reset</code>. Never use <code>tailscale funnel</code>: it would put the
-  login page on the public internet.</p>
+<p>It prints an address ending in <code>.ts.net</code>. In Chrome on your phone, open that address with
+  <code>/phone</code> behind it and follow the steps there. The same page can remove the copy again.</p>
+<p>The phone syncs once each time you open the diary there, and when you tap <b>Sync</b>. For that, this
+  app must be running on the PC and Tailscale must be on. "Waiting" means the PC does not have it yet.
+  History, Import, Export, Delete forever and photos added on the PC only work while the PC is reached.</p>
+<p>To switch phone access off: <code>tailscale serve reset</code>. Never use <code>tailscale funnel</code>:
+  it would put the login page on the public internet.</p>
 
 <h2>Changing settings</h2>
 <p>Settings are lines in the code, in the <code>src</code> folder. Open the file, search for the name, change the value and save.
@@ -86,8 +90,8 @@
 <h2>Importing from Journey</h2>
 <p>Export a zip from Journey, open <a href="/import">Import</a> and choose it. You see a preview first.
   Entries that are already there are skipped, so it is safe to run twice.</p>
-<p><code>example-journey-big.zip</code>, in the app's folder, is a made-up export to try this with. Its
-  entries are added to your diary; use Select and Trash to remove them again.</p>
+<p>To try things out, start the app with <code>src/app.py --test</code>. That is a separate diary with
+  made-up entries, at port 5001. It never opens yours.</p>
 
 <h2>The code files</h2>
 <p>These are in <code>src</code>, except the last one and codemirror-build.</p>
@@ -97,6 +101,8 @@
   <tr><td>store.py</td><td>Reads and writes the database: saving, versions and conflicts</td></tr>
   <tr><td>marks.py</td><td>Which photos and videos are allowed, and which ones an entry uses</td></tr>
   <tr><td>static/source.js</td><td>The only script that asks app.py for entries or sends it changes</td></tr>
+  <tr><td>static/phone-source.js, phone-copy.js</td><td>The same for the phone: its password, and its own copy</td></tr>
+  <tr><td>static/offline.js, phone-setup.js</td><td>Syncing and opening without the PC, and the /phone page</td></tr>
   <tr><td>static/helpers.js</td><td>Dates, and the heading and preview each entry gets in lists</td></tr>
   <tr><td>static/home.js, calendar.js, search.js</td><td>Fill in those pages, in the browser</td></tr>
   <tr><td>static/entry.js</td><td>Opens an entry, then starts the editor</td></tr>

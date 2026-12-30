@@ -7,8 +7,7 @@ const addScript = (name) => new Promise((done, failed) => {
 start(async () => {
   if (location.pathname === "/new") {
     // Choose an id now, so that retrying the first save cannot make two entries.
-    const id = [...crypto.getRandomValues(new Uint8Array(8))].map((n) => n.toString(16).padStart(2, "0")).join("");
-    history.replaceState(null, "", "/entry/" + id + location.search);
+    history.replaceState(null, "", "/entry/" + randomId(8) + location.search);
   }
   const id = location.pathname.replace("/entry/", "");
   const entry = await source.entry(id);
@@ -27,7 +26,7 @@ start(async () => {
   Object.assign(box.dataset, { id, rev: entry.rev, written });
   // An unfinished draft or an empty entry opens ready for writing.
   const isDraft = entry.title !== entry.saved_title || entry.text !== entry.saved_text;
-  const writing = !entry.trashed && (isDraft || !(entry.saved_title || entry.saved_text));
+  const writing = !entry.trashed && (isDraft || entry.mine || !(entry.saved_title || entry.saved_text));
   titleBox.readOnly = box.readOnly = !writing;
   find("editor").className = entry.trashed ? "in-trash" : writing ? "writing" : "reading";
   find("editor").hidden = false;
@@ -41,6 +40,11 @@ start(async () => {
   } else {
     find("history").href = "/history/" + id;
     await addScript("editor.js");
+    if (entry.mine) { // only on a phone: changed there and on the PC since the last sync
+      setContent(pack(entry.mine.title, entry.mine.text));
+      lockTyping(true);
+      askWhichToKeep(entry);
+    }
   }
   showTimeline(await source.entries(entry.trashed), { trash: entry.trashed, current: id });
 });

@@ -1,8 +1,10 @@
-"""Diary web app. Run: python src/app.py"""
+"""Diary web app. Run: python src/app.py     Add --test for a separate diary with made-up entries."""
 import getpass
+import hashlib
 import json
 import re
 import secrets
+import sys
 import tempfile
 import threading
 import time
@@ -21,6 +23,8 @@ from marks import PHOTO_TYPES, VIDEO_TYPES, attached_names, photo_ending
 from store import Store
 
 DIARY_DB = Path.home() / "brick-diary-data" / "diary.db"  # outside the project and Git
+TEST_DB = Path.home() / "brick-diary-test" / "diary.db"
+OPEN_PAGES = ("login", "static", "phone", "offline_script", "manifest")  # no diary text in these
 MAX_TRIES, TRY_WINDOW = 5, 300  # 5 wrong passwords per 300 seconds
 
 
@@ -36,7 +40,7 @@ class LoginCookie(SecureCookieSessionInterface):
         return request.headers.get("X-Forwarded-Proto") == "https"
 
 
-def create_app(db_path):
+def create_app(db_path, test=False):
     app = Flask(__name__)
     app.session_interface = LoginCookie()
     store = Store(str(db_path))
@@ -48,7 +52,8 @@ def create_app(db_path):
         store.set_setting("secret_key", secrets.token_hex(32))
     app.config.update(
         SECRET_KEY=store.get_setting("secret_key"),  # signs the login cookie
-        SESSION_COOKIE_NAME="diary",
+        TEST_DIARY=test,
+        SESSION_COOKIE_NAME="diary-test" if test else "diary",  # so both can be logged in at once
         SESSION_COOKIE_HTTPONLY=True,  # page scripts cannot read the cookie
         SESSION_COOKIE_SAMESITE="Strict",  # other sites cannot make use of it
         PERMANENT_SESSION_LIFETIME=timedelta(hours=12),  # counted from last use
@@ -57,6 +62,12 @@ def create_app(db_path):
     )
     app.extensions["store"], app.extensions["photos"] = store, photos
     tries, tries_lock = [], threading.Lock()
+    # What the phone stores to work without the PC. The version changes when any of it does.
+    static = sorted(file for file in Path(app.static_folder).rglob("*") if file.is_file())
+    phone_files = ["/", "/new", "/calendar/", "/search"] + [
+        "/static/" + file.relative_to(app.static_folder).as_posix() for file in static]
+    phone_version = hashlib.sha256(b"".join(
+        file.read_bytes() for file in [*static, *sorted(Path(app.root_path, "templates").iterdir())])).hexdigest()
 
     # --- Security: runs around every request -------------------------------
 
@@ -68,7 +79,7 @@ def create_app(db_path):
         if request.method == "POST" and origin and urlsplit(origin).netloc != request.host:
             abort(403)  # the form or script was on some other site
         # Everything needs login unless listed here, so new pages start locked.
-        if request.endpoint in ("login", "static") or session.get("logged_in"):
+        if request.endpoint in OPEN_PAGES or session.get("logged_in"):
             return None
         if request.path.startswith("/api/"):
             return jsonify(error="login needed"), 401
@@ -81,7 +92,8 @@ def create_app(db_path):
             # CodeMirror adds its own styles; only code that knows this one-time code may.
             f"default-src 'none'; script-src 'self'; style-src 'self' 'nonce-{g.get('nonce', '')}';"
             " connect-src 'self';"
-            " img-src 'self'; media-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+            " img-src 'self'; media-src 'self'; manifest-src 'self'; worker-src 'self';"
+            " form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
         response.headers["Cache-Control"] = "no-store"  # leave no copies on disk
         response.headers["Referrer-Policy"] = "same-origin"
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -112,7 +124,7 @@ def create_app(db_path):
     # --- Pages ---------------------------------------------------------------
 
     # These pages contain no diary text. Their scripts in static/ fetch the entries and build the
-    # page in the browser, so that the same pages can later run on the phone without the PC.
+    # page in the browser, so that the same pages also work on the phone without the PC.
 
     @app.get("/")
     @app.get("/trash")
@@ -133,6 +145,35 @@ def create_app(db_path):
     @app.get("/search")
     def search():
         return render_template("search.html")
+
+    # --- The phone: an offline app with its own copy (see static/phone-copy.js) --
+
+    @app.get("/phone")
+    def phone():
+        return render_template("phone.html")
+
+    @app.get("/offline.js")
+    def offline_script():
+        """Not under /static/, because it may only answer for addresses below its own."""
+        return app.send_static_file("offline.js")
+
+    @app.get("/manifest.json")
+    def manifest():
+        """Tells Chrome how to install the diary as an app."""
+        name = "Brick test diary" if test else "Brick diary"
+        icons = [{"src": f"/static/icon-{size}.png", "sizes": f"{size}x{size}", "type": "image/png",
+                  "purpose": purpose} for size in (192, 512) for purpose in ("any", "maskable")]
+        return jsonify(name=name, short_name=name, start_url="/", scope="/", display="standalone",
+                       background_color="#ffffff", theme_color="#205a8c", icons=icons)
+
+    @app.get("/api/version")
+    def version():
+        return jsonify(version=phone_version, files=phone_files)
+
+    @app.get("/api/changes")
+    def changes():
+        entries, gone, newest = store.changes(request.args.get("since", 0, type=int))
+        return jsonify(entries=entries, gone=gone, newest=newest)
 
     # --- What those scripts ask for (see static/source.js) ---------------------
 
@@ -172,13 +213,17 @@ def create_app(db_path):
 
     @app.post("/api/photo")
     def add_photo():
-        """Store one photo or video under a new name and return that name."""
+        """Store one photo or video and return its name. Only the phone has already chosen a name."""
         file = request.files["photo"]
         ending = photo_ending(file.stream.read(12))
         if not ending:
             return jsonify(error="Only png, jpg, gif, webp and mp4 files work."), 415
         file.stream.seek(0)
-        name = f"{date.today()}-{secrets.token_hex(6)}{ending}"
+        name = request.form.get("name") or f"{date.today()}-{secrets.token_hex(6)}{ending}"
+        if not re.fullmatch(r"\d{4}-\d\d-\d\d-[0-9a-f]{12}\.(png|jpg|gif|webp|mp4)", name):
+            abort(400)
+        if (photos / name).exists():  # sent again because the first answer got lost
+            return jsonify(name=name)
         part = photos / (name + ".part")  # renamed when complete, so no half photos
         file.save(part)
         part.replace(photos / name)
@@ -266,16 +311,21 @@ def create_app(db_path):
 
 
 def main():
-    app = create_app(DIARY_DB)
+    test = "--test" in sys.argv
+    port = 5001 if test else 5000
+    app = create_app(TEST_DB if test else DIARY_DB, test)
     store = app.extensions["store"]
+    if test and not store.versions():
+        run_import(Path(__file__).parent.parent / "example-journey-big.zip", store, app.extensions["photos"], True)
     while not store.get_setting("password"):
         first = getpass.getpass("Choose a diary password (typing is hidden): ")
         if len(first) >= 0 and first == getpass.getpass("Same password again: "):
             store.set_setting("password", generate_password_hash(first))
         else:
             print("Too short, or the two did not match. Try again.")
-    print("Open http://127.0.0.1:5000 in your browser. Press Ctrl+C here to stop.")
-    app.run(host="127.0.0.1", port=5000, debug=False)
+    print(f"{'TEST diary, made-up entries. ' if test else ''}Open http://127.0.0.1:{port} in your browser."
+          " Press Ctrl+C here to stop.")
+    app.run(host="127.0.0.1", port=port, debug=False)
 
 
 if __name__ == "__main__":

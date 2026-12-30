@@ -12,6 +12,8 @@ function drawItem(entry, isCurrent) {
   const day = readDay(entry.written_at);
   const details = [timeText(entry)];
   if (entry.is_draft) details.push("draft");
+  if (entry.is_double) details.push("changed on both, open it to choose");
+  if (entry.is_waiting) details.push("waiting");
   if (videos) details.push(videos === 1 ? "1 video" : videos + " videos");
   if (photos) details.push(photos === 1 ? "1 photo" : photos + " photos");
   const item = make("a", { className: isCurrent ? "item current" : "item", href: "/entry/" + entry.id },

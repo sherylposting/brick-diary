@@ -3,6 +3,7 @@ import io
 import json
 import re
 import shutil
+import socket
 import sqlite3
 import subprocess
 import tempfile
@@ -15,7 +16,7 @@ from werkzeug.security import generate_password_hash
 from werkzeug.serving import make_server
 from werkzeug.wrappers import Response
 
-from app import create_app
+from app import OPEN_PAGES, create_app
 from import_journey import html_to_marks
 from store import Store
 from tests.journey_zip import sunset_png
@@ -57,7 +58,7 @@ class DiaryTest(unittest.TestCase):
         stranger = self.app.test_client()
         self.assertEqual(stranger.post(f"/api/entry/{ID}", json={"title": "", "text": "x", "base": 1}).status_code, 401)
         for rule in self.app.url_map.iter_rules():
-            if rule.endpoint in ("login", "static"):
+            if rule.endpoint in OPEN_PAGES:
                 continue
             url = rule.rule.replace("<day>", "2026-01-15").replace("<entry_id>", ID).replace("<action>", "delete").replace("<month>", "2026-01")
             reply = stranger.open(url, method="GET" if "GET" in rule.methods else "POST")
@@ -294,27 +295,114 @@ class DiaryTest(unittest.TestCase):
         self.assertEqual(len(json.loads(z.read("all-versions.json"))), 2)
 
     def test_no_requests_to_other_sites(self):
-        for url in ("/login", "/", "/trash", "/new", f"/entry/{ID}", "/calendar/", "/search", "/help", f"/history/{ID}"):
+        for url in ("/login", "/", "/trash", "/new", f"/entry/{ID}", "/calendar/", "/search", "/help", "/phone", f"/history/{ID}"):
             policy = self.client.get(url).headers["Content-Security-Policy"]
             self.assertIn("default-src 'none'", policy)
             self.assertNotRegex(policy, r"http|\*")
-        for file in [*SRC.glob("templates/*"), *SRC.glob("static/*.*")]:
+        for file in [*SRC.glob("templates/*"), *SRC.glob("static/*.js"), *SRC.glob("static/*.css")]:
             found = re.search(r"https?:|[\"'(]//", file.read_text(encoding="utf-8"))
             self.assertIsNone(found, file.name)
         library = (SRC / "static/vendor/codemirror.js").read_text(encoding="utf-8")
         for word in ("fetch(", "XMLHttpRequest", "WebSocket", "sendBeacon", "EventSource", "eval("):
             self.assertNotIn(word, library)
 
-    def drive_browser(self, driver, failures=()):
+    # --- The phone's copy -----------------------------------------------------------
+
+    def test_changes_since_a_number(self):
+        def since(number):
+            answer = self.client.get(f"/api/changes?since={number}").json
+            return [e["id"] for e in answer["entries"]], answer["gone"], answer["newest"]
+
+        self.save("one", 0, entry_id="entry-one")
+        self.save("two", 0, entry_id="entry-two")
+        ids, gone, first = since(0)
+        self.assertEqual((ids, gone), (["entry-one", "entry-two"], []))
+        self.assertEqual(since(first), ([], [], first))
+        self.save("one", 0, entry_id="entry-one")          # the same text again is not a change
+        self.move("delete", ["entry-two", "no-such-entry"])
+        ids, gone, second = since(first)
+        self.assertEqual((ids, gone), (["entry-two"], []))
+        self.save("one", 1, final=True, entry_id="entry-one")  # only marks it as saved
+        self.move("erase", "entry-two")
+        self.assertEqual(since(second)[:2], (["entry-one"], ["entry-two"]))
+        self.assertEqual(since(0)[:2], (["entry-one"], ["entry-two"]))
+        self.assertEqual(since(9999)[:2], (["entry-one"], ["entry-two"]))  # an older backup was put back
+        everything = b"".join(file.read_bytes() for file in self.folder.glob("test.db*"))
+        self.assertNotIn(b"two", everything.replace(b"entry-two", b""))   # only the id is left
+
+    def test_a_diary_from_before_the_phone_is_copied_first(self):
+        self.save("old words", 0)
+        with self.store._db() as db:
+            db.execute("DROP TABLE changes")
+        self.assertFalse((self.folder / "test-before-phone.db").exists())
+        entries, gone, _ = Store(self.store.path).changes(0)
+        self.assertEqual([e["text"] for e in entries], ["old words"])
+        copy = sqlite3.connect(self.folder / "test-before-phone.db")
+        self.addCleanup(copy.close)
+        self.assertEqual(copy.execute("SELECT text FROM versions").fetchall(), [("old words",)])
+        self.assertEqual(copy.execute("SELECT name FROM sqlite_master WHERE name = 'changes'").fetchall(), [])
+
+    def test_the_phone_may_send_a_photo_twice(self):
+        def send(name):
+            return self.client.post("/api/photo", data={"photo": (io.BytesIO(sunset_png(9, 9)), "blob"), "name": name})
+
+        name = "2026-01-15-0123456789ab.png"
+        self.assertEqual([send(name).json["name"], send(name).json["name"]], [name, name])
+        self.assertEqual([file.name for file in self.app.extensions["photos"].iterdir()], [name])
+        for bad in ("../test.db", "diary.db", "2026-01-15-0123456789ab.html", "a/2026-01-15-0123456789ab.png"):
+            self.assertEqual(send(bad).status_code, 400)
+
+    @unittest.skipUnless(BROWSER, "needs Chrome or Edge")
+    def test_real_browser_phone(self):
+        """Copy the diary to a phone, then read, write and conflict while the PC is off."""
+        self.save("one\n**bold**", 0, final=True, title="First", entry_id="first-entry")
+        self.save("two", 0, final=True, entry_id="second-entry")
+        self.save("gone", 0, final=True, entry_id="trash-entry")
+        self.move("delete", "trash-entry")
+        bad = self.drive_browser(PHONE_DRIVER, page="/phone", kind=PhoneConnection)
+        result = bad.result
+        self.assertNotIn("error", result, result)
+        self.assertEqual(result, {
+            "wrongAtStart": "Wrong password.", "copied": "3 entries are now on this phone.",
+            "hidden": True, "wrongWhileOff": True, "list": ["First", "two"], "offline": "PC not reached",
+            "trash": ["gone"], "written": ["/day/2026-01-15"], "needsPc": True,
+            "savedOffline": "written on the phone", "waiting": "PC not reached · 2 waiting",
+            "other": "changed on the PC", "mine": "changed on the phone", "synced": "1 sent, 0 received",
+            "finalList": ["on the phone", "First", "restored on the PC"], "lockedAgain": True, "left": []})
+        joined = "changed on the phone\n\nchanged on the PC"
+        self.assertEqual(self.store.entry("first-entry")["saved_text"], joined)
+        self.assertCountEqual([v["text"] for v in self.store.versions("first-entry")],
+                              ["one\n**bold**", "changed on the phone", "changed on the PC", joined])
+        self.assertEqual([e["id"] for e in self.store.entries(trash=True)], ["second-entry"])
+        new = next(e for e in self.store.entries() if e["title"] == "on the phone")
+        self.assertRegex(new["written_at"], r"^2026-01-16T")
+        self.assertEqual([v["text"] for v in self.store.versions(new["id"])], ["written on the phone"])
+
+    @unittest.skipUnless(BROWSER, "needs Chrome or Edge")
+    def test_real_browser_phone_bad_connection(self):
+        """Requests and answers get lost during a sync. Nothing is lost, doubled or asked about."""
+        self.save("on the PC", 0, final=True, entry_id="first-entry")
+        lost = ["request", "answer", "", "answer", "request", "", "answer"]
+        bad = self.drive_browser(PHONE_LOSSES_DRIVER, lost, page="/phone", kind=PhoneConnection)
+        self.assertNotIn("error", bad.result, bad.result)
+        self.assertEqual(bad.failures, [])
+        self.assertEqual(bad.result, {"photoShown": True, "photoKept": True, "questions": 0, "moved": "2 waiting"})
+        self.assertEqual([e["id"] for e in self.store.entries(trash=True)], ["first-entry"])
+        (entry,) = self.store.entries()
+        self.assertRegex(entry["text"], r"^hello\n\[photo: [\d-]+-[0-9a-f]+\.png\]\n more$")
+        self.assertEqual([v["is_conflict"] for v in self.store.versions()], [0] * len(self.store.versions()))
+        self.assertEqual(len(list(self.app.extensions["photos"].iterdir())), 1)
+
+    def drive_browser(self, driver, failures=(), page=f"/entry/{ID}", kind=None):
         """Open the test entry in a hidden browser and let `driver` use the page."""
-        bad = BadConnection(self.app, self.client.get_cookie("diary").value, driver, failures)
+        bad = (kind or BadConnection)(self.app, self.client.get_cookie("diary").value, driver, failures)
         server = make_server("127.0.0.1", 0, bad, threaded=True)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.shutdown)
         browser = subprocess.Popen(
             [str(BROWSER), "--headless=new", f"--user-data-dir={self.folder / 'browser'}",
              "--no-first-run", "--disable-background-networking",
-             f"http://127.0.0.1:{server.server_port}/entry/{ID}"],
+             f"http://127.0.0.1:{server.server_port}{page}"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             self.assertTrue(bad.finished.wait(40), "the browser never finished")
@@ -450,6 +538,30 @@ class BadConnection:
         return reply(environ, start_response)
 
 
+class PhoneConnection(BadConnection):
+    """The same for a phone, which logs in by itself. While the PC is "off", nothing gets an answer."""
+    is_off = False
+
+    def __call__(self, environ, start_response):
+        path = environ["PATH_INFO"]
+        if path in ("/driver.js", "/result"):
+            return super().__call__(environ, start_response)
+        if path in ("/test/off", "/test/on"):
+            self.is_off = path == "/test/off"
+            return Response("ok")(environ, start_response)
+        failure = self.failures.pop(0) if self.failures and environ["REQUEST_METHOD"] == "POST" \
+            and path.startswith("/api/") else ""
+        reply = None
+        if not self.is_off and failure != "request":
+            reply = Response.from_app(self.app, environ, buffered=True)
+        if reply is None or failure == "answer":
+            environ["werkzeug.socket"].shutdown(socket.SHUT_RDWR)  # hang up without an answer
+            raise ConnectionError("made up for this test")
+        if reply.mimetype == "text/html":
+            reply.set_data(reply.get_data().replace(b"</body>", b'<script src="/driver.js"></script></body>'))
+        return reply(environ, start_response)
+
+
 DRIVER_START = """
 // Pressing Save reloads the page, so each load runs the next step.
 const result = JSON.parse(sessionStorage.getItem("result") || "{}");
@@ -538,12 +650,169 @@ const steps = [async () => {
 }];
 """
 
+PHONE_START = """
+const turnPc = (state) => fetch("/test/" + state, { method: "POST" });
+const ready = () => until(() => document.body.ariaBusy === "false");
+const go = (address) => { nextLoad(); location.href = address; };
+const headings = () => items.map((item) => item.querySelector(".words b").textContent);
+const onPc = (address, data) => fetch(address, {
+  method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) });
+const keepOnPhone = async () => {
+  await until(() => !find("keep").hidden);
+  find("password").value = "test password";
+  find("keep").requestSubmit();
+  await until(() => find("progress").textContent.includes("on this phone."));
+};
+const typePassword = (password) => {
+  document.querySelector("#lock input").value = password;
+  document.querySelector("#lock form").requestSubmit();
+};
+const closeApp = () => { sessionStorage.removeItem("open"); go("/"); };
+const pressSync = async () => {
+  const answered = new Promise((done) => navigator.serviceWorker.addEventListener("message", done, { once: true }));
+  syncButton.click();
+  await answered;
+  await until(() => !syncStatus.textContent.startsWith("Syncing"));
+};
+"""
+
+PHONE_DRIVER = PHONE_START + """
+const steps = [async () => {
+  await until(() => !find("keep").hidden);
+  find("password").value = "wrong";
+  find("keep").requestSubmit();
+  await until(() => find("progress").className === "bad");
+  result.wrongAtStart = find("progress").textContent;
+  await keepOnPhone();
+  result.copied = find("progress").textContent.split(" Chrome may")[0];
+  await turnPc("off");
+  closeApp();
+}, async () => {
+  await until(() => find("lock"));
+  await new Promise((done) => setTimeout(done, 300));
+  result.hidden = !document.body.textContent.includes("First") && items.length === 0;
+  typePassword("wrong");
+  await until(() => find("lock").textContent.includes("Wrong password"));
+  result.wrongWhileOff = items.length === 0;
+  typePassword("test password");
+  await ready();
+  result.list = headings();
+  await until(() => syncStatus.textContent.startsWith("PC not"));
+  result.offline = syncStatus.textContent;
+  go("/trash");
+}, async () => {
+  await ready();
+  result.trash = headings();
+  go("/calendar/2026-01");
+}, async () => {
+  await ready();
+  result.written = [...document.querySelectorAll("td a.written")].map((link) => link.getAttribute("href"));
+  result.needsPc = !await fetch("/history/first-entry").then(() => true, () => false);
+  go("/new?day=2026-01-16");
+}, async () => {
+  await ready();
+  titleBox.value = "on the phone";
+  type("written on the phone");
+  nextLoad();
+  saveEntry();
+}, async () => {
+  await ready();
+  result.savedOffline = reading() && box.value;
+  go("/entry/first-entry");
+}, async () => {
+  await ready();
+  clickLine(0);
+  type("changed on the phone");
+  nextLoad();
+  saveEntry();
+}, async () => {                   // the PC is on again, and was used too
+  await ready();
+  await until(() => syncStatus.textContent);
+  result.waiting = syncStatus.textContent;
+  await turnPc("on");
+  await onPc("/api/entry/first-entry", { title: "First", text: "changed on the PC", base: 1, final: true,
+                                         written_at: "2026-01-15T21:40:00" });
+  await onPc("/api/entries/delete", { ids: ["second-entry"] });
+  await onPc("/api/entry/trash-entry", { title: "", text: "restored on the PC", base: 1, final: true,
+                                         written_at: "2026-01-15T21:40:00" });
+  nextLoad();
+  syncButton.click();              // loads the page again, because something was received
+}, async () => {
+  await ready();
+  await until(() => !conflictBox.hidden);
+  result.other = find("other").textContent.split("\\n")[1];
+  result.mine = box.value;
+  find("use-both").click();
+  await until(() => statusText.textContent === "Draft saved");
+  nextLoad();
+  saveEntry();
+}, async () => {
+  await ready();
+  await pressSync();
+  result.synced = syncStatus.textContent;
+  go("/");
+}, async () => {
+  await ready();
+  result.finalList = headings();
+  nextLoad();
+  document.querySelector('form[action="/logout"] button').click();
+}, async () => {
+  await until(() => find("lock"));
+  result.lockedAgain = items.length === 0;
+  go("/phone");
+}, async () => {
+  await until(() => !find("kept").hidden);
+  window.confirm = () => true;
+  find("remove").click();
+  await until(() => find("progress").textContent.startsWith("Removed"));
+  result.left = [await indexedDB.databases(), await caches.keys(), await navigator.serviceWorker.getRegistrations()].flat();
+  await fetch("/result", { method: "POST", body: JSON.stringify(result) });
+}];
+"""
+
+PHONE_LOSSES_DRIVER = PHONE_START + """
+const png = () => new Promise((done) => {
+  const canvas = Object.assign(document.createElement("canvas"), { width: 9, height: 9 });
+  canvas.getContext("2d").fillRect(0, 0, 5, 5);
+  canvas.toBlob((blob) => done(new File([blob], "a.png", { type: "image/png" })));
+});
+const steps = [async () => {
+  await keepOnPhone();
+  go("/new");
+}, async () => {
+  await ready();
+  type("hello");
+  await until(() => statusText.textContent === "Draft saved");
+  await addPhotos([await png()]);
+  await until(() => document.querySelector("#rich img.photo")?.naturalWidth === 9);
+  result.photoShown = true;
+  await pressSync();               // the photo is lost, then its answer
+  await pressSync();
+  await pressSync();               // now the photo arrives, but the answer about the entry is lost
+  type(box.value + " more");       // typing on after that must not look like a second window
+  await until(() => statusText.textContent === "Draft saved");
+  await pressSync();
+  result.photoKept = (await (await caches.open("photos")).keys()).length === 1;
+  nextLoad();
+  saveEntry();
+}, async () => {
+  await ready();
+  await source.move("delete", ["first-entry"]);
+  await showSync();
+  result.moved = syncStatus.textContent.split(" · ").at(-1);
+  for (let i = 0; i < 9 && syncStatus.textContent !== "0 sent, 0 received"; i++) await pressSync();
+  result.questions = (await source.entries()).filter((entry) => entry.is_double).length;
+  await fetch("/result", { method: "POST", body: JSON.stringify(result) });
+}];
+"""
+
 DRIVER_END = """
 const report = (error) => fetch("/result", { method: "POST",
   body: JSON.stringify({ ...result, step, error: String(error), status: find("status")?.textContent, page: location.pathname }) });
 setTimeout(() => report("this step took too long"), 15000);
 // The page is busy until its script has fetched and drawn everything.
-until(() => document.body.ariaBusy !== "true").then(() => steps[step]()).catch(report);
+const isPhone = typeof phoneCopy !== "undefined"; // there, the page first waits for the password
+until(() => isPhone || document.body.ariaBusy !== "true").then(() => steps[step]()).catch(report);
 """
 
 PAGES_DRIVER = """

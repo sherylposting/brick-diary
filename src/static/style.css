@@ -69,3 +69,6 @@ table { width: 100%; table-layout: fixed; text-align: center; }
 td a { display: block; padding: .6rem 0; border: 2px solid transparent; border-radius: 6px; }
 td a.written { background: var(--accent); color: light-dark(white, #111); }
 td a.today { border-color: currentColor; }
+/* On a phone: New entry stays in reach, and #lock covers everything until the password is typed. */
+@media (max-width: 50rem) { .home nav .main-button { position: fixed; right: 1rem; bottom: 1.5rem; z-index: 5; } }
+#lock { position: fixed; inset: 0; z-index: 10; padding: 20vh 1.5rem 0; background: Canvas; }

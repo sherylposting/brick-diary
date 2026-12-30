@@ -173,6 +173,7 @@ function choose(title, text) {
   stored = pack(conflict.title, conflict.text);
   conflict = null;
   conflictBox.hidden = true;
+  source.chosen?.(box.dataset.id); // only a phone has to remember that you still have to choose
   lockTyping(false);
   setContent(pack(title, text));
   send();
@@ -180,8 +181,11 @@ function choose(title, text) {
 
 find("use-mine").onclick = () => choose(titleBox.value, box.value);
 find("use-other").onclick = () => choose(conflict.title, conflict.text);
-find("use-both").onclick = () => choose(
-  titleBox.value || conflict.title, box.value + "\n\n" + find("other").textContent);
+find("use-both").onclick = () => {
+  const twoTitles = titleBox.value && titleBox.value !== conflict.title;
+  choose(titleBox.value || conflict.title,
+         box.value + "\n\n" + (twoTitles ? find("other").textContent : conflict.text)); // "other" has its title too
+};
 
 // --- Typing and clicking ----------------------------------------------------
 

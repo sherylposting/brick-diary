@@ -6,11 +6,20 @@
   <title>Diary</title>
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/helpers.js"></script>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/static/icon-192.png">
+  {# Pages stored on a phone read the phone's own copy. All others ask the PC. #}
+  {% if request.args.phone %}
+  <script src="/static/phone-copy.js"></script>
+  <script src="/static/phone-source.js"></script>
+  {% else %}
   <script src="/static/source.js"></script>
+  {% endif %}
 </head>
 <body class="{% block page %}{% endblock %}">
   {% if session.logged_in %}
   <nav>
+    {% if config.TEST_DIARY %}<b class="bad">TEST DIARY</b>{% endif %}
     <a class="main-button" href="/new">+ New entry</a>
     <a href="/">Entries</a> <a href="/calendar/">Calendar</a> <a href="/search">Search</a>
     <a href="/import">Import</a> <a href="/export" data-stays>Export all</a> <a href="/help">Help</a>

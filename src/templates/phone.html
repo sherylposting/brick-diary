@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Your diary on this phone</h1>
+<p id="on-pc" hidden class="bad">This is the PC itself. Open this page on your phone, at the address
+  that Tailscale shows, ending in .ts.net.</p>
+<form id="keep" hidden>
+  <p>This puts a copy of all your entries on this phone, so you can read and write without the PC.
+    You type your diary password every time you open it here. The copy is not encrypted, so use a
+    screen lock too.</p>
+  <p class="row"><input type="password" id="password" autocomplete="current-password" aria-label="Password" placeholder="Diary password" required>
+    <button class="main-button">Keep my diary on this phone</button></p>
+</form>
+<section id="kept" hidden>
+  <p><b>This phone has its own copy.</b> To get an icon: in Chrome, tap ⋮, then
+    <b>Add to Home screen</b>, then <b>Install</b>. After that, open the diary from its icon.</p>
+  <p><a href="/">Open the diary</a></p>
+  <p><button id="remove">Remove the diary from this phone</button></p>
+</section>
+<p id="progress" role="status"></p>
+<script src="/static/phone-copy.js"></script>
+<script src="/static/phone-setup.js"></script>
+{% endblock %}

@@ -13,6 +13,8 @@ GROUP_FOR = timedelta(minutes=10)
 #   rev goes up by 1 on every save, so a browser can say what it started from.
 #   is_conflict = 1 marks a text that was kept safe but is not the current one.
 #   is_saved = 1 marks a text you pressed Save on. Everything else is a draft.
+# changes: each entry's latest change number, so the phone can ask "what changed since number 1240?"
+#   AUTOINCREMENT never uses a number twice. An erased entry keeps its number, but nothing else.
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS entries (id TEXT PRIMARY KEY, written_at TEXT NOT NULL, trashed_at TEXT);
@@ -27,7 +29,9 @@ CREATE TABLE IF NOT EXISTS versions (
     is_conflict INTEGER NOT NULL,
     is_saved INTEGER NOT NULL
 );
-CREATE INDEX IF NOT EXISTS versions_by_entry ON versions (entry_id)
+CREATE INDEX IF NOT EXISTS versions_by_entry ON versions (entry_id);
+CREATE TABLE IF NOT EXISTS changes (
+    number INTEGER PRIMARY KEY AUTOINCREMENT, entry_id TEXT NOT NULL UNIQUE)
 """
 
 
@@ -43,12 +47,23 @@ class Store:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with self._db() as db:
             columns = [row["name"] for row in db.execute("PRAGMA table_info(versions)")]
+            has_changes = bool(db.execute("PRAGMA table_info(changes)").fetchall())
+            if columns and "day" not in columns and not has_changes:
+                self._copy_file("-before-phone.db")
             if "day" in columns:
                 self._upgrade(db, columns)
             else:
                 self._create_tables(db)
             if "trashed_at" not in [row["name"] for row in db.execute("PRAGMA table_info(entries)")]:
                 self._add_trash(db)
+            if not has_changes:
+                db.execute("INSERT OR IGNORE INTO changes (entry_id) SELECT id FROM entries")
+
+    def _copy_file(self, ending):
+        """Keep the database as it was before an upgrade."""
+        copy = os.path.splitext(self.path)[0] + ending
+        if not os.path.exists(copy):
+            shutil.copy2(self.path, copy)
 
     def _create_tables(self, db):
         for statement in SCHEMA.split(";"):
@@ -56,9 +71,7 @@ class Store:
 
     def _upgrade(self, db, columns):
         """Older databases had one page per day. Turn each page into one entry."""
-        copy = os.path.splitext(self.path)[0] + "-before-upgrade.db"
-        if not os.path.exists(copy):
-            shutil.copy2(self.path, copy)
+        self._copy_file("-before-upgrade.db")
         if "is_saved" not in columns:  # from before the Save button
             db.execute("ALTER TABLE versions ADD COLUMN is_saved INTEGER NOT NULL DEFAULT 0")
             db.execute("UPDATE versions SET is_saved = 1 WHERE id IN"
@@ -113,12 +126,31 @@ class Store:
             "SELECT * FROM versions WHERE entry_id = ? AND is_conflict = 0 AND is_saved >= ?"
             " ORDER BY id DESC LIMIT 1", (entry_id, int(only_saved))).fetchone()
 
+    def _changed(self, db, entry_id):
+        """Give the entry the next change number."""
+        db.execute("INSERT OR REPLACE INTO changes (entry_id) VALUES (?)", (entry_id,))
+
+    def changes(self, since):
+        """What the phone does not have yet: (entries, ids of erased entries, newest number)."""
+        with self._db() as db:
+            newest = db.execute("SELECT MAX(number) FROM changes").fetchone()[0] or 0
+            if since > newest:
+                since = 0  # an older backup was put back, so send everything
+            ids = [row["entry_id"] for row in db.execute(
+                "SELECT entry_id FROM changes WHERE number > ? ORDER BY number", (since,))]
+            entries = [self._entry(db, entry_id) for entry_id in ids]
+        return ([e for e in entries if e["written_at"]],
+                [e["id"] for e in entries if not e["written_at"]], newest)
+
     def entry(self, entry_id):
         """What the entry page shows. An unknown id is a new, empty entry."""
         with self._db() as db:
-            row = db.execute("SELECT * FROM entries WHERE id = ?", (entry_id,)).fetchone()
-            newest = self._newest(db, entry_id)
-            saved = self._newest(db, entry_id, only_saved=True)
+            return self._entry(db, entry_id)
+
+    def _entry(self, db, entry_id):
+        row = db.execute("SELECT * FROM entries WHERE id = ?", (entry_id,)).fetchone()
+        newest = self._newest(db, entry_id)
+        saved = self._newest(db, entry_id, only_saved=True)
         return {"id": entry_id,
                 "written_at": row["written_at"] if row else None,
                 "trashed": bool(row and row["trashed_at"]),
@@ -149,6 +181,7 @@ class Store:
                 if final and newest and not newest["is_saved"]:
                     db.execute("UPDATE versions SET is_saved = 1, saved_at = ? WHERE id = ?",
                                (stamp, newest["id"]))
+                    self._changed(db, entry_id)
                 return True, rev, title, text
 
             # An entry missing here (say, after restoring a backup) is simply created.
@@ -172,6 +205,7 @@ class Store:
                            (rev + 1, title, text, stamp, int(final), newest["id"]))
             else:
                 self._insert(db, entry_id, rev + 1, title, text, stamp, 0, int(final))
+            self._changed(db, entry_id)
             return True, rev + 1, title, text
 
     def _insert(self, db, entry_id, rev, title, text, stamp, is_conflict, is_saved):
@@ -203,7 +237,8 @@ class Store:
         stamp = datetime.now().isoformat(timespec="seconds") if trash else None
         with self._db() as db:
             for entry_id in entry_ids:
-                db.execute("UPDATE entries SET trashed_at = ? WHERE id = ?", (stamp, entry_id))
+                if db.execute("UPDATE entries SET trashed_at = ? WHERE id = ?", (stamp, entry_id)).rowcount:
+                    self._changed(db, entry_id)
 
     def erase(self, entry_ids):
         """Erase entries for good, but only ones in Trash.
@@ -219,6 +254,7 @@ class Store:
                         "SELECT text FROM versions WHERE entry_id = ?", (entry_id,))]
                     db.execute("DELETE FROM versions WHERE entry_id = ?", (entry_id,))
                     db.execute("DELETE FROM entries WHERE id = ?", (entry_id,))
+                    self._changed(db, entry_id)
             remaining = [v["text"] for v in db.execute("SELECT text FROM versions")]
         return erased, remaining
 

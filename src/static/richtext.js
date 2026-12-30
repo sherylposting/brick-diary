@@ -55,7 +55,7 @@ class Photo extends CM.WidgetType {
     image.className = "photo";
     image.onload = () => view.requestMeasure();
     image.onerror = () => {
-      holder.textContent = "Photo not found: " + this.name;
+      holder.textContent = (find("sync-status") ? "Photo is only on the PC: " : "Photo not found: ") + this.name;
       holder.className = "bad";
     };
     holder.append(image);
