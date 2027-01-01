@@ -6,6 +6,7 @@ Priorities, in order: privacy, never lose writing, code I can read in full, ease
 When I'm vague about how something should behave, copy the Journey app.
 
 ## Working with me
+- Do not open any folder on my computer except this one (`brick-diary`). That includes searching and listing. If you need something outside it, ask first. Put temporary test files in `.venv/tmp` and delete them afterwards.
 - I know Python. Explain in plain language with a concrete example; define technical terms.
 - Make small decisions yourself and tell me what you picked. Ask only if the choice affects privacy, could lose entries, or is hard to undo.
 - If I ask what you think, answer first. Don't change anything until I say so.

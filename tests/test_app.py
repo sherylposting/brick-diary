@@ -66,6 +66,15 @@ class DiaryTest(unittest.TestCase):
             self.assertNotIn(b"secret", reply.data)
         self.assertEqual(self.texts(), ["secret words"])
 
+    def test_login_page_is_locked(self):
+        """No buttons on the login page, and no way around it, also if you were logged in before."""
+        for visit in (lambda: self.client.get("/login"), lambda: self.login(self.client, "wrong")):
+            self.login(self.client)
+            self.assertIn("<nav>", self.client.get("/").text)
+            self.assertNotIn("<nav>", visit().text)
+            self.assertEqual(self.client.get("/api/entries").status_code, 401)
+            self.assertEqual(self.client.get("/").status_code, 302)
+
     def test_wrong_passwords_are_limited(self):
         stranger = self.app.test_client()
         for _ in range(5):

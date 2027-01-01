@@ -101,6 +101,7 @@ def create_app(db_path, test=False):
 
     @app.route("/login", methods=["GET", "POST"])
     def login():
+        session.clear()  # opening this page logs you out, so only the right password leads further
         if request.method == "GET":
             return render_template("login.html")
         with tries_lock:
