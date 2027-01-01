@@ -424,7 +424,7 @@ class DiaryTest(unittest.TestCase):
     def test_real_browser_pages(self):
         """The list, one day, a new entry, calendar, search, Trash, and an entry that cannot be loaded."""
         html = "<img src=x onerror=alert(1)><b>"
-        self.save("## Big **day**\n02:03\n- a *b* ~~c~~ \\*d\\* 2 * 3\n[photo: p.png]", 0, final=True)
+        self.save("## Big **day**\n02:03\n- a *b* ~~c~~ \\*d\\* 2 * 3\n[photo: p.png]\nnot in the preview", 0, final=True)
         self.save(html + " [a.c?]", 0, final=True, title=html, entry_id="html-entry")
         self.save("deleted words", 0, final=True, entry_id="deleted-entry")
         self.move("delete", "deleted-entry")

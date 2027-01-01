@@ -61,14 +61,14 @@ function withoutMarks(line) {
 // The first characters of a text. Counting this way never cuts an emoji in half.
 const firstPart = (text, length) => [...text].slice(0, length).join("");
 
-// A heading, the start of the text, and how many photos and videos there are.
+// A heading, the first line of text below it, and how many photos and videos there are.
 function summary({ title, text }) {
   const all = text.split("\n");
   const lines = all.filter((line) => line.trim() && !ATTACHMENT.test(line) && !/^\s*\d\d:\d\d\s*$/.test(line))
     .map(withoutMarks);
   const heading = title || lines.shift() || "Untitled"; // like Journey, the first line stands in for a title
   const names = all.map((line) => ATTACHMENT.exec(line)?.[2] || "");
-  return { heading: firstPart(heading, 80), snippet: firstPart(lines.join(" "), 120),
+  return { heading: firstPart(heading, 80), snippet: firstPart(lines[0] || "", 120),
            photos: names.filter((name) => /\.(png|jpe?g|gif|webp)$/i.test(name)).length,
            videos: names.filter((name) => /\.mp4$/i.test(name)).length };
 }
