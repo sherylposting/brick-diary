@@ -56,7 +56,7 @@ def create_app(db_path, test=False):
         SESSION_COOKIE_NAME="diary-test" if test else "diary",  # so both can be logged in at once
         SESSION_COOKIE_HTTPONLY=True,  # page scripts cannot read the cookie
         SESSION_COOKIE_SAMESITE="Strict",  # other sites cannot make use of it
-        PERMANENT_SESSION_LIFETIME=timedelta(hours=12),  # counted from last use
+        PERMANENT_SESSION_LIFETIME=timedelta(hours=12),  # at most, if the browser stays open
         # Addresses the app answers to. Tailscale gives this PC a name ending in .ts.net.
         TRUSTED_HOSTS=["127.0.0.1", "localhost", ".ts.net"],
     )
@@ -113,8 +113,7 @@ def create_app(db_path, test=False):
         if not check_password_hash(store.get_setting("password"), request.form.get("password", "")):
             return render_template("login.html", error="Wrong password."), 401
         tries.clear()
-        session["logged_in"] = True
-        session.permanent = True
+        session["logged_in"] = True  # the browser forgets this when you close it
         return redirect("/")
 
     @app.post("/logout")

@@ -75,6 +75,11 @@ class DiaryTest(unittest.TestCase):
             self.assertEqual(self.client.get("/api/entries").status_code, 401)
             self.assertEqual(self.client.get("/").status_code, 302)
 
+    def test_closing_the_browser_logs_out(self):
+        cookie = self.login(self.app.test_client()).headers["Set-Cookie"]
+        self.assertIn("diary=", cookie)
+        self.assertNotRegex(cookie, "(?i)expires|max-age")  # without these, a browser forgets it on closing
+
     def test_password_can_be_changed(self):
         def change(old, new, again):
             return self.client.post("/password", data={"old": old, "new": new, "again": again}).text
