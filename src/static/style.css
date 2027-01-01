@@ -62,15 +62,8 @@ dialog[open], dialog[open]::backdrop { animation: fade-in .3s ease-out; }
   .panes { max-width: 75rem; display: grid; grid-template-columns: 20rem 1fr; gap: 0 1.5rem; }
   .panes > nav { grid-column: 1 / -1; }
   #timeline { position: relative; height: calc(100vh - 9rem); overflow-y: auto; }
-  .list-hidden { display: block; }
-  /* The hidden list is still there, so it stays scrolled to the same place and its arrow does not move. */
-  .list-hidden #timeline { position: absolute; width: 20rem; visibility: hidden; }
-  .list-hidden #fold { visibility: visible; }
-  .list-hidden main > .row { padding-left: 3rem; } /* room for the arrow */
 }
 @media (max-width: 50rem) { .panes:not(.home) #timeline { display: none; } }
-#fold { width: 2.2rem; padding: .4rem 0; font-size: 1.2rem; line-height: 1.25; }
-.panes main > .row { margin-top: .5rem; }
 .list-bar { position: sticky; top: 0; padding: .5rem 0; background: var(--page); }
 .item input { flex: none; width: 1.2rem; }
 table { width: 100%; table-layout: fixed; text-align: center; }
