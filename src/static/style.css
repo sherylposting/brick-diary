@@ -62,8 +62,10 @@ dialog[open], dialog[open]::backdrop { animation: fade-in .3s ease-out; }
   .panes { max-width: 75rem; display: grid; grid-template-columns: 20rem 1fr; gap: 0 1.5rem; }
   .panes > nav { grid-column: 1 / -1; }
   #timeline { position: relative; height: calc(100vh - 9rem); overflow-y: auto; }
+  .list-hidden { display: block; }
+  .list-hidden #timeline { position: absolute; width: 20rem; visibility: hidden; } /* so it stays scrolled to the same place */
 }
-@media (max-width: 50rem) { .panes:not(.home) #timeline { display: none; } }
+@media (max-width: 50rem) { .panes:not(.home) #timeline, #fold { display: none; } }
 .list-bar { position: sticky; top: 0; padding: .5rem 0; background: var(--page); }
 .item input { flex: none; width: 1.2rem; }
 table { width: 100%; table-layout: fixed; text-align: center; }

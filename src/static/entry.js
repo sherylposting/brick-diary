@@ -4,6 +4,15 @@ const addScript = (name) => new Promise((done, failed) => {
                                         onerror: () => failed(new Error(name + " is missing")) }));
 });
 
+// "Hide list" gives the entry the whole width. The choice is remembered; it is not diary text.
+function foldList(hidden) {
+  document.body.classList.toggle("list-hidden", hidden);
+  find("fold").textContent = hidden ? "Show list" : "Hide list";
+  find("fold").onclick = () => foldList(!hidden);
+  localStorage.setItem("listHidden", hidden ? "yes" : "no");
+}
+foldList(localStorage.getItem("listHidden") === "yes");
+
 start(async () => {
   if (location.pathname === "/new") {
     // Choose an id now, so that retrying the first save cannot make two entries.
