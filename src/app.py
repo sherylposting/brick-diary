@@ -1,4 +1,4 @@
-"""Diary web app. Run: python src/app.py     Add --test for a separate diary with made-up entries."""
+"""Diary web app. Run: python src/app.py     Add --test for a new, empty practice diary."""
 import getpass
 import hashlib
 import json
@@ -23,7 +23,6 @@ from marks import PHOTO_TYPES, VIDEO_TYPES, attached_names, photo_ending
 from store import Store
 
 DIARY_DB = Path.home() / "brick-diary-data" / "diary.db"  # outside the project and Git
-TEST_DB = Path.home() / "brick-diary-test" / "diary.db"
 OPEN_PAGES = ("login", "static", "phone", "offline_script", "manifest")  # no diary text in these
 MAX_TRIES, TRY_WINDOW = 5, 300  # 5 wrong passwords per 300 seconds
 
@@ -325,19 +324,24 @@ def create_app(db_path, test=False):
 
 
 def main():
-    test = "--test" in sys.argv
-    port = 5001 if test else 5000
-    app = create_app(TEST_DB if test else DIARY_DB, test)
+    if "--test" in sys.argv:
+        # A new, empty diary every time, in the PC's folder for temporary files. Ctrl+C deletes it.
+        with tempfile.TemporaryDirectory(prefix="brick-diary-test-", ignore_cleanup_errors=True) as folder:
+            start(Path(folder) / "diary.db", 5001, test=True)
+    else:
+        start(DIARY_DB, 5000)
+
+
+def start(db_path, port, test=False):
+    app = create_app(db_path, test)
     store = app.extensions["store"]
-    if test and not store.versions():
-        run_import(Path(__file__).parent.parent / "example-journey-big.zip", store, app.extensions["photos"], True)
     while not store.get_setting("password"):
         first = getpass.getpass("Choose a diary password (typing is hidden): ")
         if len(first) >= 0 and first == getpass.getpass("Same password again: "):
             store.set_setting("password", generate_password_hash(first))
         else:
             print("Too short, or the two did not match. Try again.")
-    print(f"{'TEST diary, made-up entries. ' if test else ''}Open http://127.0.0.1:{port} in your browser."
+    print(f"{'TEST diary, new and empty. ' if test else ''}Open http://127.0.0.1:{port} in your browser."
           " Press Ctrl+C here to stop.")
     app.run(host="127.0.0.1", port=port, debug=False)
 

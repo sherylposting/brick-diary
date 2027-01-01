@@ -11,12 +11,13 @@ import threading
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 from werkzeug.security import generate_password_hash
 from werkzeug.serving import make_server
 from werkzeug.wrappers import Response
 
-from app import OPEN_PAGES, create_app
+from app import DIARY_DB, OPEN_PAGES, create_app, main
 from import_journey import html_to_marks
 from store import Store
 from tests.journey_zip import sunset_png
@@ -74,6 +75,18 @@ class DiaryTest(unittest.TestCase):
             self.assertNotIn("<nav>", visit().text)
             self.assertEqual(self.client.get("/api/entries").status_code, 401)
             self.assertEqual(self.client.get("/").status_code, 302)
+
+    def test_practice_diary_is_separate_and_new_each_time(self):
+        used = []
+        with (mock.patch("app.start", lambda path, port, test: used.append((path, path.parent.is_dir(), port, test))),
+              mock.patch("sys.argv", ["app.py", "--test"])):
+            main()
+            main()
+        for path, existed, port, test in used:
+            self.assertEqual((existed, port, test), (True, 5001, True))
+            self.assertNotEqual(path.parent, DIARY_DB.parent)
+            self.assertFalse(path.parent.exists())  # deleted after stopping
+        self.assertNotEqual(used[0][0], used[1][0])
 
     def test_closing_the_browser_logs_out(self):
         cookie = self.login(self.app.test_client()).headers["Set-Cookie"]

@@ -40,9 +40,10 @@ On a Mac or Linux, use `python3` in the first line and `.venv/bin/python` in the
 The first start asks you to choose a password. Then open http://127.0.0.1:5000. After that, only the
 last line is needed to start the app. The Help page explains the rest.
 
-To try it with made-up entries first, run `.venv\Scripts\python src/app.py --test`. That is a separate
-diary at http://127.0.0.1:5001, stored in `brick-diary-test` in your home folder. It fills itself from
-`example-journey-big.zip`, a made-up export from the Journey app, and never opens your own diary.
+To try it first, run `.venv\Scripts\python src/app.py --test`. That starts the same app with a new, empty
+diary at http://127.0.0.1:5001, and never opens your own. To fill it, click Import and choose
+`example-journey-big.zip` from this folder, a made-up export from the Journey app. Ctrl+C stops the
+test diary and deletes it, so every start is a fresh one.
 
 ### Start it with one word (optional)
 
@@ -64,7 +65,7 @@ echo "brick-diary() { '$PWD/.venv/bin/python' '$PWD/src/app.py' \"\$@\"; }" >> ~
 Then open a new window. From any folder:
 
 - `brick-diary` starts your diary. Open http://127.0.0.1:5000. Ctrl+C stops it.
-- `brick-diary --test` starts the made-up one, at http://127.0.0.1:5001.
+- `brick-diary --test` starts a new, empty test diary, at http://127.0.0.1:5001.
 
 If Windows says that running scripts is disabled, run
 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once and open a new window.

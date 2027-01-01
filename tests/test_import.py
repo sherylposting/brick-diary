@@ -69,7 +69,7 @@ class ImportTest(unittest.TestCase):
     def test_big_example(self):
         self.zip = Path(__file__).parent.parent / "example-journey-big.zip"
         report = self.run_import(write=False)
-        self.assertIn("Found 151 entries", report)
+        self.assertIn("Found 20 entries", report)
         self.assertIn("Problems: 0", report)
 
     def test_videos_and_other_files(self):

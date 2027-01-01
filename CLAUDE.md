@@ -3,7 +3,6 @@
 Private single-user diary web app. Runs on my Windows PC. My Android phone has an offline copy that syncs with the PC through Tailscale.
 Friends can run their own separate copy.
 Priorities, in order: privacy, never lose writing, code I can read in full, ease of use.
-When I'm vague about how something should behave, copy the Journey app.
 
 ## Working with me
 - Do not open any folder on my computer except this one (`brick-diary`). That includes searching and listing. If you need something outside it, ask first. Put temporary test files in `.venv/tmp` and delete them afterwards.
@@ -18,7 +17,7 @@ When I'm vague about how something should behave, copy the Journey app.
 - All diary data stays on my PC and my phone. No cloud storage, analytics, or error reporting.
 - The page loads nothing from other sites: no CDNs, web fonts, or remote scripts.
 - Never open, read, or print my real diary: `brick-diary-data` in my home folder (`diary.db` and `photos/`), or my real Journey zip.
-- Test only with temporary databases and made-up entries. `python src/app.py` always opens the real diary, so don't use it for testing. `python src/app.py --test` is a separate diary with made-up entries.
+- Test only with temporary databases and made-up entries. `python src/app.py` always opens the real diary, so don't use it for testing. `python src/app.py --test` is a separate diary that starts new and empty every time; import `example-journey-big.zip` to fill it.
 - Keep the real diary outside this project folder and out of Git. The only zip allowed in Git is `example-journey-big.zip`.
 - Never put my real writing, dates, or locations in code, tests, or examples, even if I pasted them in chat.
 - Server listens on 127.0.0.1 only. Phone access is through Tailscale Serve. Never enable Funnel or open router ports.
