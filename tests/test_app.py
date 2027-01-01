@@ -75,6 +75,17 @@ class DiaryTest(unittest.TestCase):
             self.assertEqual(self.client.get("/api/entries").status_code, 401)
             self.assertEqual(self.client.get("/").status_code, 302)
 
+    def test_password_can_be_changed(self):
+        def change(old, new, again):
+            return self.client.post("/password", data={"old": old, "new": new, "again": again}).text
+        self.assertIn("not your current", change("wrong", "new one", "new one"))
+        self.assertIn("not the same", change("test password", "new one", "new two"))
+        self.assertIn("not the same", change("test password", "", ""))
+        self.assertEqual(self.login(self.app.test_client()).status_code, 302)  # so far nothing changed
+        self.assertIn("is changed", change("test password", "new one", "new one"))
+        self.assertEqual(self.login(self.app.test_client()).status_code, 401)
+        self.assertEqual(self.login(self.app.test_client(), "new one").status_code, 302)
+
     def test_wrong_passwords_are_limited(self):
         stranger = self.app.test_client()
         for _ in range(5):

@@ -9,7 +9,7 @@ body { max-width: 44rem; margin: 0 auto; padding: 1rem; font: 1rem/1.5 system-ui
 a { color: var(--accent); }
 h1 { font-size: 1.4rem; }
 h2 { font-size: 1rem; }
-nav, .row { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; }
+nav, .row { display: flex; flex-wrap: wrap; gap: .5rem .8rem; align-items: center; }
 nav form { margin-left: auto; }
 input, button, textarea { font: inherit; padding: .4rem .7rem; background: var(--box); border: 1px solid var(--line); border-radius: 6px; }
 button, ::file-selector-button { background: var(--soft); border: 1px solid var(--line); border-radius: 6px; }

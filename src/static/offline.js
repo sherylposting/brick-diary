@@ -17,8 +17,8 @@ function storedAs(path) {
 }
 
 const NEEDS_PC = `<!doctype html><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/static/style.css"><title>Diary</title>
-<h1>This needs the PC</h1><p>History, Import, Export and Help only work while the phone can reach the
-diary on the PC.</p><p><a href="/">Back to the entries</a></p>`;
+<h1>This needs the PC</h1><p>History, Import, Export, Help and Password only work while the phone can
+reach the diary on the PC.</p><p><a href="/">Back to the entries</a></p>`;
 
 // A video player asks for a part of the file, like "bytes=5000-", when you jump ahead.
 async function onePart(stored, range) {

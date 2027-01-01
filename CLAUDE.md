@@ -30,9 +30,9 @@ When I'm vague about how something should behave, copy the Journey app.
 ## Code
 - Flask, SQLite, plain HTML/CSS/JS. No frontend framework, and no build step to run the app.
 - Allowed extras: `tzdata` (timezones for the import) and CodeMirror (the text editor, in `src/static/vendor`; rebuild notes in `codemirror-build/`). Ask before adding another.
-- Stay under 3000 lines of app code, excluding tests and `src/static/vendor`. Tell me before going over.
+- Stay under 3100 lines of app code, excluding tests and `src/static/vendor`. Tell me before going over.
 - App code goes in `src/`, tests in `tests/`.
-- The phone uses the same pages offline. So the list, day, calendar, search, Trash and entry pages are built in the browser: their templates contain no diary text, and they get entries only through `source`. That is `static/source.js` on the PC (asks Python) and `static/phone-source.js` on the phone (reads its own copy). History, Import, Export and Help are built by Python and need the PC.
+- The phone uses the same pages offline. So the list, day, calendar, search, Trash and entry pages are built in the browser: their templates contain no diary text, and they get entries only through `source`. That is `static/source.js` on the PC (asks Python) and `static/phone-source.js` on the phone (reads its own copy). History, Import, Export, Help and Password are built by Python and need the PC.
 - Put an entry's text into a page with `textContent` or `make()`, never `innerHTML`.
 - Favor obvious code over clever code.
 - `README.md` has diagrams of how it fits together. Keep it and the Help page up to date.

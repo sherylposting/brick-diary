@@ -83,7 +83,7 @@
 </table>
 
 <h2>Changing the password</h2>
-<p>Stop the app, then run this. It removes the old password and logs out every device.
+<p>Click <a href="/password">Password</a> at the top. If you forgot the old one, stop the app and run this. It removes the old password and logs out every device.
   Your entries are not touched.</p>
 <pre>.venv\Scripts\python -c "import sys; sys.path.insert(0, 'src'); from app import *; s = Store(str(DIARY_DB)); s.set_setting('password', ''); s.set_setting('secret_key', '')"</pre>
 <p>Start the app again and it asks for a new password.</p>

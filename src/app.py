@@ -122,6 +122,20 @@ def create_app(db_path, test=False):
         session.clear()
         return redirect(url_for("login"))
 
+    @app.route("/password", methods=["GET", "POST"])
+    def password():
+        message = ""
+        if request.method == "POST":
+            old, new, again = (request.form.get(name, "") for name in ("old", "new", "again"))
+            if not check_password_hash(store.get_setting("password"), old):
+                message = "That is not your current password."
+            elif not new or new != again:
+                message = "The two new passwords are not the same."
+            else:
+                store.set_setting("password", generate_password_hash(new))
+                message = "Your password is changed."
+        return render_template("password.html", message=message)
+
     # --- Pages ---------------------------------------------------------------
 
     # These pages contain no diary text. Their scripts in static/ fetch the entries and build the
