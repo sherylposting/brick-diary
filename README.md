@@ -1,16 +1,14 @@
-*THIS IS ACTIVELY BEING VIBE-CODED AND WIP*
+*THIS IS ACTIVELY BEING VIBE-CODED AND IS A WIP*
 
 The concept is a minimal, open source, understandable diary which I can see the entirety of the code of. Inspired by the Journey app, with Obsidian / CodeMirror-style WYSIWYG markdown formatting. It will be hosted only on my laptop, no cloud services, occasional sync between phone and PC as webapp.
 
-<img width="480" height="270" alt="videkasdsdo" src="https://github.com/user-attachments/assets/16e7b322-b9c5-4f6d-be30-dd5cc50fa359" />
+<img width="960" height="540" alt="Video Project 6" src="https://github.com/user-attachments/assets/130fc0bf-81d4-47d9-a757-c5e2b67d31e7" />
 
 ### TODOs
 
-- Check import success
 - New "questionnaire" / "conversation" shippable vibe app concept which considers a few popular diary formats (other than Journey)
 - Backups... eh, lol
 - Sanity check / de-vibe everything at the end
-- The password 10 char thing is kind of annoying
 - Add a claude disclaimer at the bottom
 
 ## What it does
