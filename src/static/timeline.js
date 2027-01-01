@@ -42,18 +42,19 @@ function showTimeline(entries, { trash = false, current = null } = {}) {
   for (const button of actionButtons) button.hidden = (button.dataset.action === "delete") === trash;
 
   // Keep the list where it was when another entry is opened.
-  timeline.scrollTop = Number(sessionStorage.getItem("timelineScroll")); // only a number, no text
+  const list = find("list");
+  list.scrollTop = Number(sessionStorage.getItem("timelineScroll")); // only a number, no text
   const currentItem = timeline.querySelector(".current");
   if (currentItem) {
-    const top = currentItem.offsetTop - timeline.scrollTop;
-    if (top < 0 || top > timeline.clientHeight - 60) timeline.scrollTop = currentItem.offsetTop - 100;
+    const top = currentItem.offsetTop - list.scrollTop;
+    if (top < 0 || top > list.clientHeight - 60) list.scrollTop = currentItem.offsetTop - 100;
   }
   // After Save or Back, the page returns to where it was. A normal link starts at the top.
   const scrollName = "scroll " + location.pathname;
   const { type } = performance.getEntriesByType("navigation")[0]; // "navigate", "reload" or "back_forward"
   if (type !== "navigate" && scrollY === 0) scrollTo(0, Number(sessionStorage.getItem(scrollName)));
   window.addEventListener("pagehide", () => {
-    sessionStorage.setItem("timelineScroll", timeline.scrollTop);
+    sessionStorage.setItem("timelineScroll", list.scrollTop);
     sessionStorage.setItem(scrollName, scrollY);
   });
 }

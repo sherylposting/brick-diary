@@ -11,26 +11,26 @@ h1 { font-size: 1.4rem; }
 h2 { font-size: 1rem; }
 nav, .row { display: flex; flex-wrap: wrap; gap: .5rem .8rem; align-items: center; }
 nav form { margin-left: auto; }
-input, button, textarea { font: inherit; padding: .4rem .7rem; background: var(--box); border: 1px solid var(--line); border-radius: 6px; }
-button, ::file-selector-button { background: var(--soft); border: 1px solid var(--line); border-radius: 6px; }
+input, button, textarea { font: inherit; padding: .4rem .7rem; background: var(--box); border: 1px solid var(--line); border-radius: 1px; }
+button, ::file-selector-button { background: var(--soft); border: 1px solid var(--line); border-radius: 1px; }
 textarea { width: 100%; height: 65vh; padding: .8rem; line-height: 1.6; }
-pre { border: 1px solid var(--line); border-radius: 6px; font: inherit; padding: .8rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+pre { border: 1px solid var(--line); border-radius: 1px; font: inherit; padding: .8rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Reading: one outlined area you can click. Writing: separate title and text boxes. */
-.reading, .in-trash { min-height: 40vh; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: 6px; }
+.reading, .in-trash { min-height: 40vh; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: 1px; }
 .reading { cursor: text; }
 .reading:hover, .reading:focus-within, .writing #rich:focus-within { border-color: var(--accent); }
 .in-trash { border-style: dashed; }
 .reading #tools, .reading #title:placeholder-shown, .in-trash #title:placeholder-shown { display: none; }
 .reading #title, .in-trash #title { padding: 0; border: 0; background: none; color: inherit; outline: none; cursor: inherit; }
 .reading #box, .in-trash #box { border: 0; background: none; color: inherit; }
-.writing #rich { background: var(--box); border: 1px solid var(--line); border-radius: 6px; padding: .5rem .3rem; }
+.writing #rich { background: var(--box); border: 1px solid var(--line); border-radius: 1px; padding: .5rem .3rem; }
 #rich, #rich .cm-editor { outline: none; }
 #rich .cm-scroller { font: inherit; line-height: 1.6; }
 #rich .cm-content { caret-color: currentColor; }
 .writing #rich .cm-content { min-height: 55vh; }
 .reading #rich .cm-line, .in-trash #rich .cm-line { padding: 0; }
 /* Only .photo: CodeMirror uses tiny invisible images of its own next to hidden marks. */
-#rich .photo { display: block; max-width: 100%; margin: .5rem 0; border-radius: 6px; }
+#rich .photo { display: block; max-width: 100%; margin: .5rem 0; border-radius: 1px; }
 .fmt-bold { font-weight: bold; }
 .fmt-italic { font-style: italic; }
 .fmt-strike { text-decoration: line-through; }
@@ -42,14 +42,14 @@ pre { border: 1px solid var(--line); border-radius: 6px; font: inherit; padding:
 .fmt-item { margin-left: calc((var(--level) + 1) * 1.9em); text-indent: -1.9em; }
 .fmt-marker { display: inline-block; min-width: 1.9em; text-indent: 0; text-align: right; }
 #rich .cm-line.fmt-quote { border-left: 3px solid var(--line); padding-left: .8rem; }
-#conflict { border: 1px solid var(--line); border-radius: 6px; padding: 0 1rem 1rem; margin-bottom: 1rem; }
-dialog { max-width: 30rem; background: var(--page); color: inherit; border: 1px solid var(--line); border-radius: 10px; padding: .3rem 1.3rem; }
+#conflict { border: 1px solid var(--line); border-radius: 1px; padding: 0 1rem 1rem; margin-bottom: 1rem; }
+dialog { max-width: 30rem; background: var(--page); color: inherit; border: 1px solid var(--line); border-radius: 1px; padding: .3rem 1.3rem; }
 dialog::backdrop { background: rgb(0 0 0 / .45); }
 dialog[open], dialog[open]::backdrop { animation: fade-in .3s ease-out; }
 @keyframes fade-in { from { opacity: 0; } }
-.main-button { padding: .4rem .8rem; text-decoration: none; background: var(--accent); color: light-dark(white, #111); border: 0; border-radius: 6px; }
+.main-button { padding: .4rem .8rem; text-decoration: none; background: var(--accent); color: light-dark(white, #111); border: 0; border-radius: 1px; }
 #status { margin-left: auto; }
-.bad, .danger { padding: .3rem .6rem; background: #ffb657; color: #111; font-weight: bold; border-radius: 6px; }
+.bad, .danger { padding: .3rem .6rem; background: #ffb657; color: #111; font-weight: bold; border-radius: 1px; }
 #title { width: 100%; margin-bottom: .5rem; font-size: 1.3rem; font-weight: bold; }
 .item { display: flex; gap: .8rem; padding: .6rem; color: inherit; text-decoration: none; border-bottom: 1px solid var(--line); }
 .item:hover, .item.current { background: var(--soft); }
@@ -61,7 +61,8 @@ dialog[open], dialog[open]::backdrop { animation: fade-in .3s ease-out; }
 @media (min-width: 50rem) {
   .panes { max-width: 75rem; display: grid; grid-template-columns: 20rem 1fr; gap: 0 1.5rem; }
   .panes > nav { grid-column: 1 / -1; }
-  #timeline { position: relative; height: calc(100vh - 9rem); overflow-y: auto; }
+  #timeline { display: flex; flex-direction: column; height: calc(100vh - 9rem); }
+  #list { position: relative; flex: 1; overflow-y: auto; } /* only the entries scroll, not the buttons above them */
 }
 @media (max-width: 50rem) { .panes:not(.home) #timeline { display: none; } }
 .list-bar { position: sticky; top: 0; padding: .5rem 0; background: var(--page); }
@@ -69,7 +70,7 @@ dialog[open], dialog[open]::backdrop { animation: fade-in .3s ease-out; }
 table { width: 100%; table-layout: fixed; text-align: center; }
 .help { table-layout: auto; text-align: left; }
 .help td { padding: .3rem .7rem .3rem 0; vertical-align: top; overflow-wrap: anywhere; }
-td a { display: block; padding: .6rem 0; border: 2px solid transparent; border-radius: 6px; }
+td a { display: block; padding: .6rem 0; border: 2px solid transparent; border-radius: 1px; }
 td a.written { background: var(--accent); color: light-dark(white, #111); }
 td a.today { border-color: currentColor; }
 /* On a phone: New entry stays in reach, and #lock covers everything until the password is typed. */
