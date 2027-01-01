@@ -494,8 +494,10 @@ class DiaryTest(unittest.TestCase):
         result = self.drive_browser(FOLD_DRIVER, size="1200,800").result
         self.assertNotIn("error", result, result)
         before, hidden, after_reload, shown = result["looks"]
-        self.assertEqual(before[:2], ["Hide list", True])
-        self.assertEqual(hidden[:2], ["Show list", False])
+        self.assertEqual(before[:2], ["«", True])
+        self.assertEqual(hidden[:2], ["»", False])
+        self.assertEqual(hidden[4:6], before[4:6])      # the arrow stays where it is
+        self.assertGreater(hidden[6], 5)                # and does not cover the date
         self.assertGreater(hidden[2], before[2] + 300)  # the entry is wider
         self.assertEqual(after_reload, hidden)          # remembered
         self.assertEqual(shown, before)                 # also scrolled to the same place
@@ -1018,8 +1020,10 @@ const steps = [async () => {
 """
 
 FOLD_DRIVER = """
+const place = (id) => find(id).getBoundingClientRect();
 const look = () => [find("fold").textContent, timeline.checkVisibility({ visibilityProperty: true }),
-                    document.querySelector("main").offsetWidth, timeline.scrollTop];
+                    document.querySelector("main").offsetWidth, timeline.scrollTop,
+                    place("fold").left, place("fold").top, place("when").left - place("fold").right];
 const steps = [async () => {
   timeline.scrollTop = 50; // the open entry is still in view
   result.looks = [look()];
@@ -1035,7 +1039,7 @@ const steps = [async () => {
   nextLoad();
   location.href = "/";
 }, async () => {
-  result.onEntries = timeline.checkVisibility({ visibilityProperty: true }) && items.length === 31;
+  result.onEntries = timeline.checkVisibility({ visibilityProperty: true }) && items.length === 31 && find("fold").hidden;
   await fetch("/result", { method: "POST", body: JSON.stringify(result) });
 }];
 """

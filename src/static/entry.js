@@ -4,11 +4,15 @@ const addScript = (name) => new Promise((done, failed) => {
                                         onerror: () => failed(new Error(name + " is missing")) }));
 });
 
-// "Hide list" gives the entry the whole width. The choice is remembered; it is not diary text.
+// The arrow above the list hides it, so the entry gets the whole width. The choice is remembered;
+// it is not diary text.
 function foldList(hidden) {
   document.body.classList.toggle("list-hidden", hidden);
-  find("fold").textContent = hidden ? "Show list" : "Hide list";
-  find("fold").onclick = () => foldList(!hidden);
+  const arrow = find("fold");
+  arrow.hidden = false; // it is only for pages with an entry beside the list
+  arrow.textContent = hidden ? "»" : "«";
+  arrow.title = arrow.ariaLabel = hidden ? "Show list" : "Hide list";
+  arrow.onclick = () => foldList(!hidden);
   localStorage.setItem("listHidden", hidden ? "yes" : "no");
 }
 foldList(localStorage.getItem("listHidden") === "yes");
