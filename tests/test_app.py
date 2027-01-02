@@ -431,7 +431,7 @@ class DiaryTest(unittest.TestCase):
         self.assertEqual([v["is_conflict"] for v in self.store.versions()], [0] * len(self.store.versions()))
         self.assertEqual(len(list(self.app.extensions["photos"].iterdir())), 1)
 
-    def drive_browser(self, driver, failures=(), page=f"/entry/{ID}", kind=None):
+    def drive_browser(self, driver, failures=(), page=f"/entry/{ID}", kind=None, size="800,600"):
         """Open the test entry in a hidden browser and let `driver` use the page."""
         bad = (kind or BadConnection)(self.app, self.client.get_cookie("diary").value, driver, failures)
         server = make_server("127.0.0.1", 0, bad, threaded=True)
@@ -439,7 +439,7 @@ class DiaryTest(unittest.TestCase):
         self.addCleanup(server.shutdown)
         browser = subprocess.Popen(
             [str(BROWSER), "--headless=new", f"--user-data-dir={self.folder / 'browser'}",
-             "--no-first-run", "--disable-background-networking",
+             "--no-first-run", "--disable-background-networking", f"--window-size={size}",
              f"http://127.0.0.1:{server.server_port}{page}"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
@@ -498,6 +498,24 @@ class DiaryTest(unittest.TestCase):
         self.assertEqual(result["plainShown"], result["stored"])
         self.assertEqual(self.store.entry(ID)["text"],
                          text.replace("- one", "- one\n- two **three**") + "\n[photo: gone.png]")
+
+    @unittest.skipUnless(BROWSER, "needs Chrome or Edge")
+    def test_real_browser_hide_list(self):
+        self.save("words", 0, final=True)
+        for number in range(30):
+            self.save("other words", 0, final=True, entry_id=f"entry-number-{number}")
+        result = self.drive_browser(FOLD_DRIVER, size="1200,800").result
+        self.assertNotIn("error", result, result)
+        before, hidden, after_reload, shown = result["looks"]
+        self.assertEqual(before[:2], ["«", True])
+        self.assertEqual(hidden[:2], ["»", False])
+        self.assertEqual(hidden[4:6], before[4:6])      # the arrow stays where it is
+        self.assertGreater(hidden[6], 5)                # and does not cover the date
+        self.assertGreater(hidden[2], before[2] + 250)  # the entry is wider
+        self.assertEqual(after_reload, hidden)          # remembered
+        self.assertEqual(shown, before)                 # also scrolled to the same place
+        self.assertTrue(result["sameBox"])              # sliding did not redraw the text box
+        self.assertTrue(result["onEntries"])            # the page with only the list always shows it
 
     @unittest.skipUnless(BROWSER, "needs Chrome or Edge")
     def test_real_browser_lists(self):
@@ -758,6 +776,35 @@ const pressSync = async () => {
   await answered;
   await until(() => !syncStatus.textContent.startsWith("Syncing"));
 };
+"""
+
+FOLD_DRIVER = """
+const place = (id) => find(id).getBoundingClientRect();
+const look = () => [find("fold").textContent, find("list").checkVisibility({ visibilityProperty: true }),
+                    document.querySelector("main").offsetWidth, find("list").scrollTop,
+                    place("fold").left, place("fold").top, place("when").left - place("fold").right];
+const slid = () => new Promise((done) => setTimeout(done, 500)); // the slide takes .25s
+const steps = [async () => {
+  find("list").scrollTop = 50; // the open entry is still in view
+  result.looks = [look()];
+  const box = document.querySelector("#rich .cm-content");
+  find("fold").click();
+  await slid();
+  result.looks.push(look());
+  result.sameBox = document.querySelector("#rich .cm-content") === box;
+  nextLoad();
+  location.reload();
+}, async () => {
+  result.looks.push(look());
+  find("fold").click();
+  await slid();
+  result.looks.push(look());
+  nextLoad();
+  location.href = "/";
+}, async () => {
+  result.onEntries = find("list").checkVisibility({ visibilityProperty: true }) && items.length === 31 && find("fold").hidden;
+  await fetch("/result", { method: "POST", body: JSON.stringify(result) });
+}];
 """
 
 PHONE_DRIVER = PHONE_START + """

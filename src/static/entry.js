@@ -4,6 +4,20 @@ const addScript = (name) => new Promise((done, failed) => {
                                         onerror: () => failed(new Error(name + " is missing")) }));
 });
 
+// The arrow above the list hides it, so the entry gets the whole width. The choice is remembered;
+// it is not diary text. Only a click slides the list; a page that opens with it hidden just starts that way.
+function foldList(hidden, slide = false) {
+  document.body.classList.toggle("sliding", slide);
+  document.body.classList.toggle("list-hidden", hidden);
+  const arrow = find("fold");
+  arrow.hidden = false; // it is only for pages with an entry beside the list
+  arrow.textContent = hidden ? "»" : "«";
+  arrow.title = arrow.ariaLabel = hidden ? "Show list" : "Hide list";
+  arrow.onclick = () => foldList(!hidden, true);
+  localStorage.setItem("listHidden", hidden ? "yes" : "no");
+}
+foldList(localStorage.getItem("listHidden") === "yes");
+
 start(async () => {
   if (location.pathname === "/new") {
     // Choose an id now, so that retrying the first save cannot make two entries.
